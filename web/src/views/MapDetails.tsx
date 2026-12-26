@@ -66,7 +66,7 @@ function MachineDetails({ machine, links, window }: { machine: Machine; links: M
         <Item label="Runs">{plural(copies.length, "copy", "copies")}</Item>
         {figures === "known" && (
           <>
-            <Item label="From clients">
+            <Item label="Enters here">
               {formatRate(entry?.per_second ?? 0)} <span className="soft">{plural(entry?.requests ?? 0, "request")}</span>
             </Item>
             <Item label="Of these failed">

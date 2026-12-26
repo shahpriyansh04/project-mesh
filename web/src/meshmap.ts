@@ -26,7 +26,7 @@ export interface Machine {
   figures: "waiting" | "none" | "known";
   lastReport: string | null;
   coveredSeconds: number;
-  /** Requests from clients that entered here. */
+  /** Requests that entered here, from clients and from services on this machine. */
   entry: EntryCounts | null;
   /** Requests that its copies got, from any machine. */
   handled: Handled | null;

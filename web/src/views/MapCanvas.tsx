@@ -95,7 +95,7 @@ export const MapCanvas = memo(function MapCanvas({ map, selection, lit, window, 
           {dense
             ? "Choose a machine to see where its requests go. The bar compares what the machines handle. "
             : linked
-              ? `Lines are requests from one machine to another, thicker for more. Short arrows are requests from clients. ${machines.length > maxLabelled ? "Choose a machine to see the numbers on its lines. " : ""}`
+              ? `Lines are requests from one machine to another, thicker for more. Short arrows are requests that enter there, from clients and from services. ${machines.length > maxLabelled ? "Choose a machine to see the numbers on its lines. " : ""}`
               : ""}
           {!dense && "Beside each copy: its share of its service’s requests, and how many."}
         </p>

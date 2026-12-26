@@ -74,7 +74,7 @@ function MachineFigures({ machine }: { machine: Machine }) {
   return (
     <dl className="map-figures">
       <div>
-        <dt>From clients</dt>
+        <dt>Enters here</dt>
         <dd>{known ? formatRate(entry?.per_second ?? 0) : "–"}</dd>
       </div>
       <div>

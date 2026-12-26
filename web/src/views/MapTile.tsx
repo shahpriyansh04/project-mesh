@@ -48,7 +48,7 @@ export function MapTile({ machine, busiest, selection, dim, flow, onSelect }: Pr
         ) : (
           <p>
             Handles <b>{handled ? formatRate(handled.perSecond) : "–"}</b>
-            <span className="soft">{flow || `${entry ? formatRate(entry.per_second) : figures === "known" ? "0/s" : "–"} from clients`}</span>
+            <span className="soft">{flow || `${entry ? formatRate(entry.per_second) : figures === "known" ? "0/s" : "–"} enters here`}</span>
           </p>
         )}
         <div className="meter" aria-hidden="true">

@@ -26,7 +26,7 @@ export const MapReadings = memo(function MapReadings({ traffic, window, waiting 
       <div>
         <dt>Requests</dt>
         <dd>
-          <strong>{total ? formatRate(total.per_second) : "–"}</strong> {total ? `${formatCount(total.requests)} from clients` : waiting}
+          <strong>{total ? formatRate(total.per_second) : "–"}</strong> {total ? `${formatCount(total.requests)} in all` : waiting}
         </dd>
       </div>
       <div>
