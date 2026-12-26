@@ -84,6 +84,29 @@ jobs:
           node-version: 22
       - run: docker compose -f services/compose.yaml build
 
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20 # the oldest that the examples support
+      - name: The scripts are clean
+        run: shellcheck scripts/*.sh
+      - run: node --test examples/tests/*.test.mjs
+      - name: The examples work
+        run: |
+          go build -o bin/ ./cmd/mesh
+          mkdir -p unpacked
+          cp -R examples/. bin/mesh unpacked/
+          scripts/check-examples.sh unpacked
+      - name: The takeover demo works
+        run: scripts/agent-demo.sh
+
   macos-package:
     runs-on: macos-latest
     timeout-minutes: 15
@@ -101,6 +124,8 @@ jobs:
           unzip -q dist/mesh-macos.zip -d unpacked
           lipo -info unpacked/mesh-macos/mesh
           scripts/check-examples.sh unpacked/mesh-macos
+      - name: The takeover demo works with the bash of macOS
+        run: /bin/bash unpacked/mesh-macos/agent-demo.sh
       - uses: actions/upload-artifact@v4
         with:
           name: mesh-macos
