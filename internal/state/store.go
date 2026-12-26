@@ -15,7 +15,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -200,27 +199,6 @@ func (s *Store) MatchRule(method, path string) *core.Rule {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.d.matchRule(method, path)
-}
-
-func (d *data) matchRule(method, path string) *core.Rule {
-	var best *core.Rule
-	for _, r := range d.rules {
-		if r.Matches(method, path) && (best == nil || moreSpecific(r, *best)) {
-			best = &r
-		}
-	}
-	return best
-}
-
-func moreSpecific(a, b core.Rule) bool {
-	aWild, bWild := strings.HasSuffix(a.Path, "/*"), strings.HasSuffix(b.Path, "/*")
-	if aWild != bWild {
-		return bWild
-	}
-	if len(a.Path) != len(b.Path) {
-		return len(a.Path) > len(b.Path)
-	}
-	return a.Path < b.Path
 }
 
 // Record returns an idempotency record.
