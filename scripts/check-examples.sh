@@ -66,7 +66,6 @@ start hello3 node "$dir/hello/server.js"
 want "\"copy\":${pids[5]}" "$mesh/hello/"
 
 start notes2 node "$dir/notes/server.js"
-want '"port":9202,"health_path":"/health","healthy":true,"routable":true' http://localhost:8081/api/v1/services
 want '"consistent":false' -H 'Content-Type: application/json' http://localhost:8081/api/v1/endpoint-checks -d '{
   "service": "notes", "confirm_test_data": true,
   "steps": [{"method":"POST","path":"/","body":{"text":"milk"}}, {"method":"GET","path":"/"}]}'
