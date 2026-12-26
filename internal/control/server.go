@@ -37,6 +37,13 @@ type Cluster interface {
 	RemoveNode(ctx context.Context, id core.NodeID) error
 }
 
+// Tasks is the task service of the node.
+type Tasks interface {
+	core.TaskService
+	// StartNew is Start that also reports whether the task is new.
+	StartNew(ctx context.Context, req core.StartTask) (task core.Task, created bool, err error)
+}
+
 // Resolver settles unknown idempotency records on behalf of an operator.
 type Resolver interface {
 	// Resolve wraps core.ErrConflict or core.ErrNotFound if attemptID is no
@@ -105,7 +112,7 @@ type Options struct {
 	Resolver      Resolver
 	CheckEndpoint EndpointCheckFunc
 	Traffic       Traffic
-	Tasks         core.TaskService
+	Tasks         Tasks
 	Config        ConfigSource
 	// Faults is nil unless faults.enabled is set.
 	Faults *fault.Switch

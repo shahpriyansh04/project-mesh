@@ -27,7 +27,7 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `GET /api/v1/idempotency` | `{"counts":{"in_progress":0,"completed":0,"unknown":0},"open":[OpenRecord]}` |
 | `POST /api/v1/idempotency/resolve` | An operator settles an unknown record, see below |
 | `GET /api/v1/tasks?limit=100` | `{"tasks":[Task],"counts":{"running":1}}`, newest first; those that wait for a person come first. Without `input` and `result`; a `reason` is cut after 300 bytes. `limit` is at most 1000, and `counts` covers all tasks |
-| `POST /api/v1/tasks` `{"agent","input","key","limits"}` | Starts an agent task. `201` with the bare Task, `200` if the key repeats, as far as this node knows. Limits above the agent's are capped. `input` is required and can be `null`. A `key` has at most 255 characters |
+| `POST /api/v1/tasks` `{"agent","input","key","limits"}` | Starts an agent task. `201` with the bare Task, `200` if the key repeats. Limits above the agent's are capped. `input` is required and can be `null`. A `key` has at most 255 characters |
 | `GET /api/v1/tasks/{id}` | `{"task":Task,"steps":[Step]}` |
 | `POST /api/v1/tasks/{id}/cancel` | `204`; `409` if it has already ended otherwise |
 | `POST /api/v1/tasks/{id}/steps/{n}/decide` `{"hash","approve":bool}` | Allows or refuses a waiting step. `204`; `409` if it is not waiting or the request differs. Needs a login whenever a password is set |

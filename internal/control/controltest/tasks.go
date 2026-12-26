@@ -57,10 +57,16 @@ func (t *Tasks) Fail(err error) {
 }
 
 // Start implements core.TaskService.
-func (t *Tasks) Start(_ context.Context, req core.StartTask) (core.Task, error) {
+func (t *Tasks) Start(ctx context.Context, req core.StartTask) (core.Task, error) {
+	task, _, err := t.StartNew(ctx, req)
+	return task, err
+}
+
+// StartNew implements control.Tasks.
+func (t *Tasks) StartNew(_ context.Context, req core.StartTask) (core.Task, bool, error) {
 	limits, ok := t.agentLimits(req.Agent)
 	if !ok {
-		return core.Task{}, fmt.Errorf("%w: no agent %q", core.ErrUnknownService, req.Agent)
+		return core.Task{}, false, fmt.Errorf("%w: no agent %q", core.ErrUnknownService, req.Agent)
 	}
 	lower := func(limit *int, wish int) {
 		if wish > 0 && (*limit == 0 || wish < *limit) {
@@ -76,20 +82,20 @@ func (t *Tasks) Start(_ context.Context, req core.StartTask) (core.Task, error) 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.err != nil {
-		return core.Task{}, t.err
+		return core.Task{}, false, t.err
 	}
 	if old, ok := t.tasks[id]; ok {
 		if old.Agent != req.Agent || !bytes.Equal(old.Input, req.Input) || old.Limits != limits {
-			return core.Task{}, fmt.Errorf("%w: the key was used for another task", core.ErrConflict)
+			return core.Task{}, false, fmt.Errorf("%w: the key was used for another task", core.ErrConflict)
 		}
-		return old.Task, nil
+		return old.Task, false, nil
 	}
 	now := t.Now().UTC()
 	task := core.Task{
 		ID: id, Agent: req.Agent, Input: req.Input, State: core.TaskQueued, Limits: limits, CreatedAt: now, UpdatedAt: now,
 	}
 	t.tasks[id] = savedTask{Task: task}
-	return task, nil
+	return task, true, nil
 }
 
 func (t *Tasks) agentLimits(agent string) (core.TaskLimits, bool) {

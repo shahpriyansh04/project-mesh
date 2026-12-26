@@ -29,6 +29,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/raft"
 	"github.com/shahpriyansh04/project-mesh/internal/rpc"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/tasks"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
@@ -62,6 +63,7 @@ type Node struct {
 	dispatcher *proxy.Dispatcher
 	protector  *idempotency.Protector
 	resolver   *idempotency.Resolver
+	tasks      *tasks.Manager
 	checker    *health.Checker
 	traffic    *traffic.Recorder
 	cluster    *cluster.Manager
@@ -130,8 +132,13 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 		Membership: n.gossip, Dispatcher: n.dispatcher, Config: cfg.Idempotency, Hooks: cfg.Hooks,
 		RequestTimeout: cfg.Proxy.RequestTimeout.Std(), Events: bus, Logger: log,
 	})
+	n.tasks = tasks.New(tasks.Options{
+		NodeID: self.ID, Session: session, Store: n.store, Client: n.client, Consensus: n.raft,
+		Membership: n.gossip, Protector: n.protector, MaxBody: cfg.Proxy.MaxProtectedBody, Events: bus, Logger: log,
+	})
 	n.ingress = proxy.NewServer(proxy.NewHandler(proxy.HandlerOptions{
-		Dispatcher: n.dispatcher, Protector: n.protector, Config: cfg.Proxy, Events: bus, Logger: log,
+		Dispatcher: n.dispatcher, Protector: n.protector, Internal: n.tasks.Handler(),
+		Config: cfg.Proxy, Events: bus, Logger: log,
 	}))
 	n.checker = health.New(health.Options{
 		NodeID: self.ID, Store: n.store, Publisher: n.gossip, Config: cfg.Health, Events: bus, Logger: log,
@@ -165,7 +172,7 @@ func (n *Node) newControl(path, version string, bus *events.Bus, faults *fault.S
 		Listen: n.cfg.Listen.Control, Advertise: n.cfg.Node.Advertise,
 		PasswordHash: n.cfg.Dashboard.PasswordHash, TargetVoters: n.cfg.Raft.Voters,
 		Consensus: n.raft, Membership: n.gossip, Store: n.store, Client: n.client, Events: bus,
-		Cluster: n.cluster, Resolver: operator{n.resolver},
+		Cluster: n.cluster, Resolver: operator{n.resolver}, Tasks: n.tasks,
 		CheckEndpoint: checkEndpoint(endpointcheck.New(n.dispatcher)),
 		Traffic: traffic.NewCollector(traffic.CollectorOptions{
 			NodeID: n.self.ID, Recorder: n.traffic, Registry: n.store, Membership: n.gossip, Peers: n.pool,
@@ -289,6 +296,15 @@ func (n *Node) Run(ctx context.Context) error {
 	})
 	start("cluster manager", func() error { return n.cluster.Run(ctx) })
 	start("failure hooks", func() error { return n.resolver.Run(ctx) })
+	// Tasks are handed back after the copies here are announced as unhealthy, so
+	// that they do not return at once. Hence a context of their own.
+	taskCtx, stopTasks := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopTasks()
+	tasksDone := make(chan struct{})
+	start("agent tasks", func() error {
+		defer close(tasksDone)
+		return n.tasks.Run(taskCtx, listeners[1].Addr().String())
+	})
 	start("registration", func() error { return n.register(ctx) })
 	start("removal watch", func() error { return n.watchRemoval(ctx) })
 	start("peer watch", func() error { return n.watchPeers(ctx) })
@@ -297,8 +313,9 @@ func (n *Node) Run(ctx context.Context) error {
 
 	<-ctx.Done()
 	n.log.Info("node is stopping")
-	<-checksDone       // no check may announce a copy as healthy again
-	err = n.shutdown() //nolint:contextcheck // ctx has ended; stopping has its own time limits
+	<-checksDone // no check may announce a copy as healthy again
+	stopRunner := func() <-chan struct{} { stopTasks(); return tasksDone }
+	err = n.shutdown(stopRunner) //nolint:contextcheck // ctx has ended; stopping has its own time limits
 	wg.Wait()
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
@@ -427,13 +444,15 @@ func (n *Node) watchPeers(ctx context.Context) error {
 }
 
 // shutdown stops in the order that lets running requests finish: first the
-// ways in, then the saving of outcomes, then the cluster connections.
-func (n *Node) shutdown() error {
+// ways in, then the saving of outcomes, then the cluster connections. stopTasks
+// ends the agent runs; the channel it returns is closed when that is done.
+func (n *Node) shutdown(stopTasks func() <-chan struct{}) error {
 	// The others stop sending requests here before gossip calls this node gone,
 	// which would cut the requests that are still running.
 	for _, c := range n.sync.ownCopies() {
 		n.gossip.PublishHealth(c.ID, false)
 	}
+	tasksDone := stopTasks()
 	var errs []error
 	if err := n.control.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close live feeds: %w", err))
@@ -448,6 +467,7 @@ func (n *Node) shutdown() error {
 	for n.dispatcher.InFlight() > 0 && time.Now().Before(forwardedUntil) {
 		time.Sleep(20 * time.Millisecond)
 	}
+	<-tasksDone // it limits its own time
 	saveCtx, cancelSave := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancelSave()
 	if err := n.protector.Close(saveCtx); err != nil {
