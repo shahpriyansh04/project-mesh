@@ -249,7 +249,7 @@ func (m *mesh) do(method, path string, body io.Reader, headers ...string) reply 
 	raw, err := io.ReadAll(resp.Body)
 	must(m.t, err)
 	r := reply{status: resp.StatusCode, header: resp.Header, body: string(raw)}
-	if resp.Header.Get("Mesh-Error") != "" {
+	if r.code = resp.Header.Get("Mesh-Error"); r.code != "" && method != http.MethodHead {
 		var e struct {
 			Error struct{ Code, Message string }
 		}
