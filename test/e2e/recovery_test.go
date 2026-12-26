@@ -29,6 +29,7 @@ func TestMajorityWithUnequalLogsRecovers(t *testing.T) {
 	if state := waitAgreement(t, m.Running()); !strings.Contains(state, "rule ") {
 		t.Errorf("the committed rule was lost:\n%s", state)
 	}
+	m.WaitRoutable(t, "payments", 2)
 	wantStatus(t, first.Send(t, charge("after")), 200)
 }
 
