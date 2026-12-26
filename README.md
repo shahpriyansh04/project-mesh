@@ -25,6 +25,8 @@ make demo
 
 This starts three nodes and the [sample services](services/README.md), and prints a request to send and a node to kill. The dashboards are on ports 8181 to 8183.
 
+On a Mac without Go, use the package that `make macos` builds. It holds the program and three [example services](examples/README.md) for Node.js that register themselves.
+
 ## Run it on three laptops
 
 1. Build the binaries with `make release`, or `go build ./cmd/mesh` on each machine.

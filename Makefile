@@ -2,7 +2,7 @@ VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_PACKAGES := ./cmd/... ./internal/...
 
-.PHONY: build check fmt lint test e2e fault bench web proto demo release clean
+.PHONY: build check fmt lint test e2e fault bench web proto demo release macos clean
 
 build: ## Build bin/mesh for this machine
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ ./cmd/mesh
@@ -42,6 +42,9 @@ release: ## Cross-compile for macOS, Windows and Linux
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/mesh-darwin-amd64 ./cmd/mesh
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/mesh-windows-amd64.exe ./cmd/mesh
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/mesh-linux-amd64 ./cmd/mesh
+
+macos: ## Build dist/mesh-macos.zip with the example services
+	LDFLAGS="$(LDFLAGS)" scripts/macos-package.sh
 
 clean:
 	rm -rf bin dist

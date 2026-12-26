@@ -83,3 +83,25 @@ jobs:
         with:
           node-version: 22
       - run: docker compose -f services/compose.yaml build
+
+  macos-package:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: make macos
+      - name: The package works
+        run: |
+          unzip -q dist/mesh-macos.zip -d unpacked
+          lipo -info unpacked/mesh-macos/mesh
+          scripts/check-examples.sh unpacked/mesh-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesh-macos
+          path: dist/mesh-macos.zip
