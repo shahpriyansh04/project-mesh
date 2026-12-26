@@ -1,19 +1,23 @@
-// A service that keeps notes in memory. That is a planted bug: with two
-// copies, a note is only on the copy that received it.
+// A service that keeps each user's notes in memory. That is a planted bug:
+// with two copies, a note is only on the copy that received it.
 
 import { HttpError, readJSON, reply, serve } from './join.js';
 
-const MAX_NOTES = 1000;
-const notes = [];
+const MAX_NOTES = 10_000;
+const notesOf = new Map(); // session ID to notes
+let count = 0;
+
+const session = (req) => req.headers['x-session-id'] ?? 'default';
 
 await serve('notes', 9201, {
-  'GET /': (_req, res) => reply(res, 200, { notes }),
+  'GET /': (req, res) => reply(res, 200, { notes: notesOf.get(session(req)) ?? [] }),
   'POST /': async (req, res) => {
     const { text } = await readJSON(req);
     if (typeof text !== 'string' || text === '') throw new HttpError(400, 'send {"text":"..."}');
-    if (notes.length >= MAX_NOTES) throw new HttpError(507, 'too many notes');
+    if (count >= MAX_NOTES) throw new HttpError(507, 'too many notes');
+    count++;
     const note = { text };
-    notes.push(note);
+    notesOf.set(session(req), [...(notesOf.get(session(req)) ?? []), note]);
     reply(res, 201, note);
   },
 });

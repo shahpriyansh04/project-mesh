@@ -59,7 +59,7 @@ curl http://localhost:8080/pay/
 
 Run a single copy of `pay`: each copy knows only its own charges.
 
-**Find the bug in `notes`.** Start a second copy of `notes`, then run the endpoint check for it in the dashboard with `POST /` and `{"text":"milk"}`, followed by `GET /`.
+**Find the bug in `notes`.** Start a second copy of `notes`, then open **Endpoint check** in the dashboard and check `notes` with `POST /` and `{"text":"milk"}`, followed by `GET /`.
 
 ## Settings
 
