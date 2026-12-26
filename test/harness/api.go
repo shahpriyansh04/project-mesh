@@ -158,17 +158,23 @@ func (a *API) Do(ctx context.Context, method, path string, in, out any) error {
 
 // Raw is Do with extra headers and an undecoded reply.
 func (a *API) Raw(ctx context.Context, method, path string, in any, header http.Header) ([]byte, error) {
+	raw, _, err := a.send(ctx, method, path, in, header)
+	return raw, err
+}
+
+// send returns the undecoded reply and its status.
+func (a *API) send(ctx context.Context, method, path string, in any, header http.Header) ([]byte, int, error) {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
 		if err != nil {
-			return nil, fmt.Errorf("encode control request: %w", err)
+			return nil, 0, fmt.Errorf("encode control request: %w", err)
 		}
 		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, a.base+path, body)
 	if err != nil {
-		return nil, fmt.Errorf("build control request: %w", err)
+		return nil, 0, fmt.Errorf("build control request: %w", err)
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -182,12 +188,12 @@ func (a *API) Raw(ctx context.Context, method, path string, in any, header http.
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("control API: %w", err)
+		return nil, 0, fmt.Errorf("control API: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }() // read completely or failed already
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: read reply: %w", method, path, err)
+		return nil, 0, fmt.Errorf("%s %s: read reply: %w", method, path, err)
 	}
 	if resp.StatusCode/100 != 2 {
 		var e struct {
@@ -196,10 +202,10 @@ func (a *API) Raw(ctx context.Context, method, path string, in any, header http.
 		if json.Unmarshal(raw, &e) != nil {
 			e.Error.Message = truncate(raw)
 		}
-		return nil, fmt.Errorf("%s %s: %w", method, path,
+		return nil, 0, fmt.Errorf("%s %s: %w", method, path,
 			&APIError{Status: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message})
 	}
-	return raw, nil
+	return raw, resp.StatusCode, nil
 }
 
 func truncate(b []byte) string { return string(b[:min(len(b), 300)]) }
