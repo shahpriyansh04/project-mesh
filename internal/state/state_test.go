@@ -126,6 +126,43 @@ func TestSupersededAttemptCannotWrite(t *testing.T) {
 	}
 }
 
+func TestHookPhaseNeverMovesBack(t *testing.T) {
+	s, c, _ := newFixture(false)
+	begin(t, c, "a1", "f")
+	must(t, c.MarkUnknown(t.Context(), testKey, "a1", "timeout"))
+	for _, phase := range []core.HookPhase{core.HookNotify, core.HookFinished, core.HookNotify, core.HookPending} {
+		must(t, c.SetHookPhase(t.Context(), testKey, "a1", phase))
+	}
+	if r, _ := s.Record(testKey); r.HookPhase != core.HookFinished {
+		t.Errorf("phase = %s after delayed duplicates, want finished", r.HookPhase)
+	}
+}
+
+// A Begin that is applied twice can come back after its attempt is long over.
+func TestDelayedDuplicateBeginDoesNotDisturbNewerRecord(t *testing.T) {
+	for _, settle := range []string{"in progress", "completed", "unknown"} {
+		t.Run(settle, func(t *testing.T) {
+			s, c, _ := newFixture(false)
+			begin(t, c, "a1", "f")
+			must(t, c.Abort(t.Context(), testKey, "a1"))
+			begin(t, c, "a2", "f")
+			switch settle {
+			case "completed":
+				must(t, c.Complete(t.Context(), testKey, "a2", core.SavedResponse{StatusCode: 200}))
+			case "unknown":
+				must(t, c.MarkUnknown(t.Context(), testKey, "a2", "timeout"))
+			}
+			before, _ := s.Record(testKey)
+			if got := begin(t, c, "a1", "f"); got == BeginAcquired {
+				t.Error("the old attempt acquired the key")
+			}
+			if after, _ := s.Record(testKey); after.AttemptID != before.AttemptID || after.State != before.State {
+				t.Errorf("record changed from %+v to %+v", before, after)
+			}
+		})
+	}
+}
+
 func TestPurgeKeepsOpenRecords(t *testing.T) {
 	s, c, clk := newFixture(false)
 	begin(t, c, "a1", "f")
