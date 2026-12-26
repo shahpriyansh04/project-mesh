@@ -18,8 +18,8 @@ package fault
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -43,17 +43,11 @@ type Summary struct {
 	Faults    map[string]int `json:"faults"`
 }
 
-// Write stores the summary as JSON at path.
-func (s Summary) Write(path string) error {
-	raw, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode fault summary: %w", err)
-	}
-	err = os.MkdirAll(filepath.Dir(path), 0o750) //nolint:gosec // the developer names the file
-	if err == nil {
-		err = os.WriteFile(path, append(raw, '\n'), 0o600) //nolint:gosec // the developer names the file
-	}
-	if err != nil {
+// Write encodes the summary as JSON.
+func (s Summary) Write(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(s); err != nil {
 		return fmt.Errorf("write fault summary: %w", err)
 	}
 	return nil

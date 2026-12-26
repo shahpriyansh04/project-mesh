@@ -78,17 +78,29 @@ func TestFaultRuns(t *testing.T) {
 	t.Logf("%d of %d runs passed: %d operations on %d keys, %d executions, %d duplicates, answers %v, faults %v",
 		total.Passed, total.Runs, total.Operations, total.Keys, total.Executions, total.Duplicates, total.Answers, total.Faults)
 	if path := os.Getenv("FAULT_SUMMARY"); path != "" {
-		if !filepath.IsAbs(path) {
-			root, err := harness.ModuleRoot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			path = filepath.Join(root, path)
-		}
-		if err := total.Write(path); err != nil {
+		if err := writeSummary(path, total.Summary); err != nil {
 			t.Error(err)
 		}
 	}
+}
+
+// writeSummary stores s at path, which is relative to the module root.
+func writeSummary(path string, s Summary) error {
+	if !filepath.IsAbs(path) {
+		root, err := harness.ModuleRoot()
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(root, path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(s.Write(file), file.Close())
 }
 
 type totals struct {
