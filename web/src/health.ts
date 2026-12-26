@@ -123,7 +123,7 @@ export function assess({ status, nodes, services }: Snapshot, open: OpenRecord[]
 }
 
 /** Names a few and counts the rest. */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
 }
