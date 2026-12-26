@@ -517,6 +517,12 @@ func TestResolveByOperator(t *testing.T) {
 		{"completed", func(c *cluster) { c.beginUnknown() }, "a1", OutcomeCompleted, ok, nil, core.RecordCompleted},
 		{"not done", func(c *cluster) { c.beginUnknown() }, "a1", OutcomeNotDone, nil, nil, core.RecordUnknown},
 		{"in progress", func(c *cluster) { c.begin("n2", "s1") }, "a1", OutcomeNotDone, nil, core.ErrConflict, core.RecordInProgress},
+		{"already completed", func(c *cluster) {
+			c.beginUnknown()
+			if err := c.resolver("n1", nil).Resolve(c.t.Context(), "a1", OutcomeCompleted, ok); err != nil {
+				c.t.Fatal(err)
+			}
+		}, "a1", OutcomeCompleted, ok, core.ErrConflict, core.RecordCompleted},
 		{"other attempt", func(c *cluster) { c.beginUnknown() }, "a2", OutcomeNotDone, nil, core.ErrNotFound, core.RecordUnknown},
 		{"no response", func(c *cluster) { c.beginUnknown() }, "a1", OutcomeCompleted, nil, core.ErrInvalid, core.RecordUnknown},
 		{"bad status", func(c *cluster) { c.beginUnknown() }, "a1", OutcomeCompleted, &core.SavedResponse{}, core.ErrInvalid, core.RecordUnknown},

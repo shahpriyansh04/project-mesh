@@ -83,7 +83,7 @@ const (
 // Resolve settles an unknown record on behalf of an operator. outcome is
 // OutcomeCompleted, which needs resp, or OutcomeNotDone, which allows one
 // retry. It may be called on any node. It returns core.ErrInvalid for bad
-// input, core.ErrNotFound if no open record has the attempt ID, and
+// input, core.ErrNotFound if no record has the attempt ID, and
 // core.ErrConflict if the attempt is not unknown.
 func (r *Resolver) Resolve(ctx context.Context, attemptID, outcome string, resp *core.SavedResponse) error {
 	switch {
@@ -113,7 +113,10 @@ func (r *Resolver) Resolve(ctx context.Context, attemptID, outcome string, resp 
 		r.publish(rec.Key, "an operator decided "+outcome)
 		return nil
 	}
-	return fmt.Errorf("%w: no open idempotency record has attempt %s", core.ErrNotFound, attemptID)
+	if r.opts.Store.HasAttempt(attemptID) {
+		return fmt.Errorf("%w: attempt %s is already completed", core.ErrConflict, attemptID)
+	}
+	return fmt.Errorf("%w: no idempotency record has attempt %s", core.ErrNotFound, attemptID)
 }
 
 func (r *Resolver) limited(s core.SavedResponse) core.SavedResponse {

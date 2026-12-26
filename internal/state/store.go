@@ -216,6 +216,18 @@ func (s *Store) OpenRecords() []core.Record {
 	return out
 }
 
+// HasAttempt reports whether any record, in whatever state, belongs to attemptID.
+func (s *Store) HasAttempt(attemptID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, r := range s.d.records {
+		if r.AttemptID == attemptID {
+			return true
+		}
+	}
+	return false
+}
+
 // RecordCounts returns the number of records in each state.
 func (s *Store) RecordCounts() map[core.RecordState]int {
 	s.mu.RLock()
