@@ -2,46 +2,49 @@
 
 <!-- impeccable:product-schema 1 -->
 
+`docs/PRD.md` is the source for what the product does. This file only adds what design work needs.
+
 ## Platform
 
 web
 
 ## Stack
 
-delegated: React with TypeScript (Next.js) for the web dashboard. The product also has a command-line tool (CLI); its language is not decided.
+One Go binary for macOS, Windows and Linux with a command-line tool. The dashboard is React with TypeScript, built with Vite and embedded in the binary.
 
 ## Users
 
-Developers on startup product teams who have a messy, tangled project that needs to run as a distributed system.
+Developers in small teams, students and hobbyists with a project of several services that has outgrown one machine. The owner has startup product teams in mind first.
 
 ## Product Purpose
 
-Project Mesh deploys and runs a team's existing project as a distributed system, across whatever machines the team has.
+Project Mesh runs a project of several services as one distributed system on ordinary machines. It routes HTTP calls between services, keeps answering when a machine fails, and stops marked retries from running twice. It does not start the services itself: they already run and are registered with it.
 
 ## Positioning
 
-No rewrite needed: an existing messy project runs distributed with little or no code change.
+No rewrite needed: services in any language join as they are, on whatever machines the team has.
 
 ## Operating Context
 
-- Developers use a CLI in the terminal and a web dashboard in the browser.
-- Machines can be any the team has (laptops, servers, cloud instances), joined into one cluster.
+- Three home laptops are the reference setup. Any number of machines can join.
+- People check the dashboard to learn whether all is well, and to see what to fix if not. Dark is the default theme.
+- The same work can be done from the terminal.
 
 ## Capabilities and Constraints
 
-- Intended core: join machines into a cluster, then deploy and run an existing project across them.
-- Current stage: a hackathon or prototype being built to demo soon. No code exists yet.
-- Undecided: supported languages and frameworks, how a project is split across machines, how work is divided between CLI and dashboard, pricing, demo date.
+- The dashboard works offline and under a strict content security policy: no outside fonts, scripts or images.
+- A learning, hobby and resume project, not production software.
 
 ## Brand Commitments
 
-- Name: Project Mesh.
+- Name: Project Mesh (called a placeholder in the PRD). A wordmark and favicon exist.
 
 ## Evidence on Hand
 
-None yet. No users, testimonials, benchmarks, demo, logo or brand assets. Do not invent any.
+Measured results are in `docs/RESULTS.md`. There are no users, testimonials or customers. Do not invent any.
 
 ## Product Principles
 
-- Run the project the team already has; do not require a rewrite.
-- Work with the machines the team already has.
+- Say first whether all is well, in plain words. Then show the proof.
+- Never claim more than the node knows: sampled is called sampled, unknown is called unknown.
+- Work with the project and the machines the team already has.
