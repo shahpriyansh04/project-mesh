@@ -265,6 +265,9 @@ func (r *run) send(ctx context.Context, id int, n *harness.Node, j job, patience
 	return kind
 }
 
+// checkSettleTime covers a health check's timeout and the interval after it.
+const checkSettleTime = 1500 * time.Millisecond
+
 // repair ends all faults and waits until the cluster is whole again.
 func (r *run) repair() {
 	t := r.t
@@ -285,6 +288,18 @@ func (r *run) repair() {
 		}
 	}
 	r.cluster.WaitConverged(t)
+	// A request to a crashed copy that still counts as healthy fails, rightly.
+	// So wait for the supervisor, and then until every check that saw the
+	// crash is over.
+	harness.Eventually(t, harness.Patience, "the crashed copies are back", func() error {
+		for _, s := range r.services {
+			if !s.Running() {
+				return fmt.Errorf("%s is down", s.Copy)
+			}
+		}
+		return nil
+	})
+	time.Sleep(checkSettleTime)
 	r.cluster.WaitRoutable(t, "payments", 3)
 	fresh := job{key: "fresh", body: "fresh"}
 	r.jobs = append(r.jobs, fresh)

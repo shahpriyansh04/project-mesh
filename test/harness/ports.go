@@ -81,12 +81,21 @@ func listenTCP(port int) (net.Listener, error) {
 // listenOwned listens on a port from FreePort. A child process that is just
 // being started may still hold a copy of the socket that probed the port, so
 // a port in use is tried again for a moment.
-func listenOwned(port int) (net.Listener, error) {
+func listenOwned(port int) (l net.Listener, err error) {
+	err = retryInUse(func() (err error) {
+		l, err = listenTCP(port)
+		return err
+	})
+	return l, err
+}
+
+// retryInUse calls listen until it succeeds or a moment has passed.
+func retryInUse(listen func() error) error {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		l, err := listenTCP(port)
+		err := listen()
 		if err == nil || time.Now().After(deadline) {
-			return l, err
+			return err
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

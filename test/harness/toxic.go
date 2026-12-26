@@ -30,7 +30,7 @@ func NewToxicProxy(tb TB, s *Service) *ToxicProxy {
 		Port: port, service: s,
 		proxy: toxiproxy.NewProxy(server, s.Copy, loopback(port), loopback(s.Port)),
 	}
-	if err := p.proxy.Start(); err != nil {
+	if err := retryInUse(p.proxy.Start); err != nil {
 		tb.Fatalf("start toxiproxy for %s: %v", s.Copy, err)
 	}
 	tb.Cleanup(p.proxy.Stop)
