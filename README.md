@@ -93,7 +93,16 @@ It does **not** promise exactly-once execution. A service can charge a card and 
 
 ## Results
 
-[docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
+Measured with three nodes on one 4-core Linux machine, with no real network between them:
+
+| | Target | Measured |
+|---|---|---|
+| Recovery after the leader is killed | under 5 s | 1.4 s at worst; unprotected GETs did not fail at all |
+| Duplicate executions in 100 randomized fault runs | 0 | 0 in 14,435 executions |
+| Added p99 latency, unprotected | under 10 ms | 0.4 ms on the same node, 0.8 ms through another |
+| Added p99 latency, protected | report it | 3.9 ms (median of 3 rounds; one round had a p99 of 26 ms) |
+
+Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
 
 ## Limits
 
