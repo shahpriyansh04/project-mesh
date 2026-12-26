@@ -73,6 +73,7 @@ func run(ctx context.Context, addr string, nodes int, password string, empty boo
 		if err := fill(ctx, mesh, nodes); err != nil {
 			return err
 		}
+		startLoad(ctx, mesh)
 		go traffic(ctx, mesh)
 	}
 	opts := mesh.Options(addr)
