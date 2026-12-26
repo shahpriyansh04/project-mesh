@@ -85,6 +85,7 @@ func (m *kvMachine) Apply(index uint64, raw []byte) []byte {
 	m.st.Index, m.st.Chain = index, hex.EncodeToString(sum[:])
 	m.st.Applied[c.ID]++
 	m.checker.applied(m.owner, index, m.st.Chain)
+	m.checker.commandApplied(c.ID)
 	old := m.st.Values[c.Key]
 	switch c.Op {
 	case "put":
@@ -149,11 +150,13 @@ type checker struct {
 	mu      sync.Mutex
 	leaders map[uint64]core.NodeID // term -> leader
 	chains  map[uint64]string      // index -> history hash
-	errs    []string
+	// firstApplied is when any node first applied a command, by command ID.
+	firstApplied map[string]time.Time
+	errs         []string
 }
 
 func newChecker() *checker {
-	return &checker{leaders: map[uint64]core.NodeID{}, chains: map[uint64]string{}}
+	return &checker{leaders: map[uint64]core.NodeID{}, chains: map[uint64]string{}, firstApplied: map[string]time.Time{}}
 }
 
 func (c *checker) failf(format string, args ...any) {
@@ -177,6 +180,14 @@ func (c *checker) applied(id core.NodeID, index uint64, chain string) {
 		c.fail("%s applied another history up to entry %d", id, index)
 	}
 	c.chains[index] = chain
+}
+
+func (c *checker) commandApplied(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.firstApplied[id]; !ok {
+		c.firstApplied[id] = time.Now()
+	}
 }
 
 // event checks election safety: at most one leader per term.

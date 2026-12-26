@@ -259,6 +259,46 @@ func TestTruncatedConfigurationIsRolledBack(t *testing.T) {
 	})
 }
 
+// TestSnapshotHasConfigurationOfItsIndex takes a snapshot while a newer
+// configuration is in the log. That one is never committed, so after it is
+// rolled back the snapshot's must be right.
+func TestSnapshotHasConfigurationOfItsIndex(t *testing.T) {
+	inBubble(t, func(t *testing.T, c *cluster) {
+		c.tune = func(o *Options) { o.SnapshotThreshold = 20 }
+		c.boot(3)
+		old := c.leader()
+		victim := c.followers()[0]
+		old.kv.applyDelay.Store(int64(20 * time.Millisecond))
+		for range 25 {
+			go func() { _, _ = old.raft.Propose(testCtx(t, 5*time.Second), put("k", "v").encode()) }()
+		}
+		time.Sleep(50 * time.Millisecond) // Committed, but mostly not applied.
+		c.net.isolate(old.id, c.order...)
+		before := old.raft.Status()
+		if err := old.raft.RemoveServer(testCtx(t, 5*time.Second), victim.id); !errors.Is(err, core.ErrCommitUnknown) {
+			t.Fatalf("removal without majority: %v", err)
+		}
+		c.eventually("a snapshot is taken", func() bool { return old.raft.Status().SnapshotIdx > before.SnapshotIdx })
+		if st := old.raft.Status(); st.SnapshotIdx > before.CommitIndex || len(st.Servers) != 2 {
+			t.Fatalf("the removal is not ahead of the snapshot: %+v", st)
+		}
+		c.crash(old.id)
+		var rest []core.NodeID
+		for _, id := range c.order {
+			if id != old.id {
+				rest = append(rest, id)
+			}
+		}
+		c.mustPropose(c.leader(rest...), put("k", "w"))
+		c.net.heal()
+		c.start(old.id, false)
+		c.converge()
+		if n := len(old.raft.Status().Servers); n != 3 {
+			t.Errorf("%d servers after the rollback, want 3", n)
+		}
+	})
+}
+
 func TestManyNonvoters(t *testing.T) {
 	inBubble(t, func(t *testing.T, c *cluster) {
 		c.boot(3)

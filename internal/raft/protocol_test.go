@@ -195,6 +195,44 @@ func TestOldTermIsNotCommittedByCounting(t *testing.T) {
 	})
 }
 
+// TestOneConfigurationChangeAtATime checks both conditions for a change: an
+// entry of the current term and the previous change are committed.
+func TestOneConfigurationChangeAtATime(t *testing.T) {
+	single(t, func(t *testing.T, c *cluster, _ meshv1.RaftServiceServer) {
+		r := c.nodes["a"].raft
+		add := func(id core.NodeID) error {
+			return r.changeConfig(func(servers []core.RaftServer) ([]core.RaftServer, error) {
+				return append(servers, core.RaftServer{ID: id}), nil
+			}, make(chan outcome, 1))
+		}
+		commit := func() {
+			r.peers["b"].match = r.log.last()
+			if err := r.persistLog(); err != nil {
+				t.Error(err)
+			}
+			r.advanceLeaderCommit()
+		}
+		inspect(t, r, func() {
+			r.startElection(false)
+			r.becomeLeader()
+			if err := add("d"); !errors.Is(err, errBusy) {
+				t.Errorf("change before the first commit of the term: %v", err)
+			}
+			commit()
+			if err := add("d"); err != nil {
+				t.Errorf("first change: %v", err)
+			}
+			if err := add("e"); !errors.Is(err, errBusy) {
+				t.Errorf("change while another is not committed: %v", err)
+			}
+			commit()
+			if err := add("e"); err != nil {
+				t.Errorf("second change: %v", err)
+			}
+		})
+	})
+}
+
 func inspect(t *testing.T, r *Raft, fn func()) {
 	t.Helper()
 	if err := r.do(context.Background(), func() error { fn(); return nil }); err != nil {

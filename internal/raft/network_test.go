@@ -167,7 +167,7 @@ func (c *fakeConn) Invoke(ctx context.Context, method string, args, reply any, _
 	}
 	req := proto.Clone(args.(proto.Message))
 	result := make(chan any, 1)
-	c.net.wg.Go(func() {
+	c.net.wg.Go(func() { //nolint:contextcheck // The server side of a call has its own context.
 		// Requests of one link may overtake each other, and may arrive after
 		// the caller has given up.
 		time.Sleep(c.net.delay())
@@ -178,7 +178,6 @@ func (c *fakeConn) Invoke(ctx context.Context, method string, args, reply any, _
 		if srv == nil {
 			return
 		}
-		//nolint:contextcheck // The server side of a call has its own context.
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		resp, err := dispatch(sctx, srv, name, req)

@@ -68,7 +68,7 @@ func runChaos(t *testing.T, seed uint64) {
 		c.boot(3 + 2*rng.IntN(2))
 
 		n := &nemesis{c: c, rng: rng, next: 100}
-		h := &recorder{start: time.Now()}
+		h := &recorder{start: time.Now(), unknown: map[string]porcupine.Operation{}}
 		stop := make(chan struct{})
 		var clients sync.WaitGroup
 		for id := range chaosClients {
@@ -87,7 +87,7 @@ func runChaos(t *testing.T, seed uint64) {
 		voters := n.finalMembers()
 		c.converge(voters...)
 		h.checkDurability(t, c, voters)
-		history = h.ops
+		history = h.history(c.checker)
 	})
 	if t.Failed() {
 		return
@@ -306,6 +306,8 @@ type recorder struct {
 	mu    sync.Mutex
 	start time.Time
 	ops   []porcupine.Operation
+	// unknown holds the operations with an unknown outcome, by command ID.
+	unknown map[string]porcupine.Operation
 
 	acked    []string // command IDs with a successful Propose
 	rejected []string // command IDs that were certainly not committed
@@ -356,10 +358,9 @@ func (h *recorder) run(t *testing.T, client int, r *Raft, kv *kvMachine, in kvIn
 			h.rejected = append(h.rejected, cmd.ID)
 			return
 		case errors.Is(err, core.ErrCommitUnknown):
-			// It may take effect at any later time.
 			out.unknown = true
-			op.Output, op.Return = out, int64(1<<62)
-			h.ops = append(h.ops, op)
+			op.Output = out
+			h.unknown[cmd.ID] = op
 			return
 		default:
 			t.Errorf("unclassified error: %v", err)
@@ -373,6 +374,22 @@ func (h *recorder) run(t *testing.T, client int, r *Raft, kv *kvMachine, in kvIn
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ops = append(h.ops, op)
+}
+
+// history returns all operations. The state machines know what became of those
+// with an unknown outcome: one that no node applied did not happen, and any
+// other took effect before a node first applied it.
+func (h *recorder) history(c *checker) []porcupine.Operation {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ops := h.ops
+	for id, op := range h.unknown {
+		if at, ok := c.firstApplied[id]; ok {
+			op.Return = int64(at.Sub(h.start))
+			ops = append(ops, op)
+		}
+	}
+	return ops
 }
 
 // checkDurability verifies the promises made to the callers of Propose.
