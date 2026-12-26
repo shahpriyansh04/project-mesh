@@ -33,6 +33,7 @@ type peer struct {
 	sentCommit  uint64
 	ackedCommit uint64
 
+	heartbeats int       // heartbeats without an answer yet
 	lastAck    time.Time // send time of the latest message it answered
 	ackedRound uint64    // latest read round it confirmed, see read.go
 
@@ -82,6 +83,7 @@ func (r *Raft) heartbeat(p *peer) {
 	if term, ok := r.log.term(p.match); ok {
 		req.PrevLogIndex, req.PrevLogTerm = p.match, term
 	}
+	p.heartbeats++
 	r.sendAppend(p, req, true)
 }
 
@@ -95,6 +97,9 @@ func (r *Raft) sendAppend(p *peer, req *meshv1.AppendEntriesRequest, isHeartbeat
 	r.rpc(p.id, timeout, func(ctx context.Context, client meshv1.RaftServiceClient) (func(), error) {
 		resp, err := client.AppendEntries(ctx, req)
 		return func() {
+			if isHeartbeat {
+				p.heartbeats--
+			}
 			if r.stepDownIfStale(resp.GetTerm()) || !r.leads(p, term) {
 				return
 			}
@@ -115,6 +120,9 @@ func (r *Raft) sendAppend(p *peer, req *meshv1.AppendEntriesRequest, isHeartbeat
 			r.handleAppendResponse(p, req, resp, isHeartbeat)
 		}, err
 	}, func() {
+		if isHeartbeat {
+			p.heartbeats--
+		}
 		if r.leads(p, term) {
 			r.appendFailed(p, isHeartbeat)
 		}
