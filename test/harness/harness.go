@@ -52,6 +52,16 @@ func Eventually(tb TB, timeout time.Duration, what string, check func() error) {
 	}
 }
 
+// Consistently fails the test if check returns an error at any time within d.
+func Consistently(tb TB, d time.Duration, what string, check func() error) {
+	tb.Helper()
+	for deadline := time.Now().Add(d); time.Now().Before(deadline); sleep(tb.Context().Done(), pollInterval) {
+		if err := check(); err != nil {
+			tb.Fatalf("%s: %v", what, err)
+		}
+	}
+}
+
 // Poll calls check until it returns nil, the timeout passes or ctx ends. It
 // returns the last error of check.
 func Poll(ctx context.Context, timeout time.Duration, check func() error) error {

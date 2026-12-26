@@ -40,6 +40,7 @@ type Ledger struct {
 }
 
 type keyLog struct {
+	script     []Behavior
 	executions []Execution
 	arrivals   int
 	unsettled  int // arrivals since the last "not done"
@@ -58,6 +59,27 @@ func (l *Ledger) log(key string) *keyLog {
 		l.keys[key] = k
 	}
 	return k
+}
+
+// Script sets the behavior of the next requests for key, one each, at whichever
+// copy they arrive.
+func (l *Ledger) Script(key string, b ...Behavior) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := l.log(key)
+	k.script = append(k.script, b...)
+}
+
+func (l *Ledger) nextScripted(key string) (Behavior, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := l.log(key)
+	if len(k.script) == 0 {
+		return Behavior{}, false
+	}
+	b := k.script[0]
+	k.script = k.script[1:]
+	return b, true
 }
 
 // Arrival is one request that reached a service and may still act.

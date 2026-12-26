@@ -39,6 +39,17 @@ type Node struct {
 	exited chan struct{} // closed when cmd has ended
 }
 
+// NewLooseNode prepares a node that belongs to no cluster yet. The test runs
+// the subcommands itself.
+func NewLooseNode(tb TB, name string, configure func(*config.Config)) *Node {
+	tb.Helper()
+	binary, err := Binary()
+	if err != nil {
+		tb.Fatalf("%v", err)
+	}
+	return newNode(tb, binary, filepath.Join(tb.TempDir(), name), name, configure)
+}
+
 // newNode writes the config of a node with its own ports and directory.
 func newNode(tb TB, binary, dir, name string, configure func(*config.Config)) *Node {
 	tb.Helper()

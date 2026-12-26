@@ -94,7 +94,6 @@ type Service struct {
 	stop     context.CancelFunc // ends the current incarnation
 	down     bool               // unhealthy, though reachable
 	behavior Behavior
-	scripts  map[string][]Behavior
 	choose   func(key string) Behavior
 	handlers map[string]http.HandlerFunc
 	check    CheckMode
@@ -109,7 +108,7 @@ func NewService(tb TB, name, copyName string, ledger *Ledger) *Service {
 	tb.Helper()
 	s := &Service{
 		Name: name, Copy: copyName, Port: mustPort(tb), Ledger: ledger,
-		scripts: map[string][]Behavior{}, handlers: map[string]http.HandlerFunc{},
+		handlers: map[string]http.HandlerFunc{},
 	}
 	if err := s.Start(); err != nil {
 		tb.Fatalf("start service %s: %v", copyName, err)
@@ -170,7 +169,7 @@ func (s *Service) SetHealthy(ok bool) {
 	s.down = !ok
 }
 
-// SetBehavior sets the behavior of requests without a script.
+// SetBehavior sets the behavior of requests without a script in the ledger.
 func (s *Service) SetBehavior(b Behavior) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -183,13 +182,6 @@ func (s *Service) SetChooser(f func(key string) Behavior) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.choose = f
-}
-
-// Script sets the behavior of the next requests for key at this copy, one each.
-func (s *Service) Script(key string, b ...Behavior) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.scripts[key] = append(s.scripts[key], b...)
 }
 
 // Handle serves "METHOD /path" with f instead of the scripted behavior.
@@ -302,15 +294,14 @@ func requestID(r *http.Request) string {
 }
 
 func (s *Service) nextBehavior(id string) Behavior {
+	scripted, ok := s.Ledger.nextScripted(id)
 	s.mu.Lock()
 	s.arrivals++
-	if q := s.scripts[id]; len(q) > 0 {
-		s.scripts[id] = q[1:]
-		s.mu.Unlock()
-		return q[0]
-	}
 	b, choose := s.behavior, s.choose
 	s.mu.Unlock()
+	if ok {
+		return scripted
+	}
 	if choose != nil {
 		return choose(id)
 	}

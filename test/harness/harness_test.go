@@ -54,7 +54,7 @@ func TestServiceBehaviors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewService(t, "payments", "a", NewLedger())
-			s.Script("k", tc.behavior)
+			s.Ledger.Script("k", tc.behavior)
 			resp, err := send(t, s.URL(), Request{Path: "/charge", Key: "k"})
 			if (err != nil) != (tc.wantStatus == 0) || resp.Status != tc.wantStatus {
 				t.Errorf("got status %d and error %v, want status %d", resp.Status, err, tc.wantStatus)
@@ -79,7 +79,7 @@ func TestServiceBehaviors(t *testing.T) {
 
 func TestCrashStopsPendingRequests(t *testing.T) {
 	s := NewService(t, "payments", "a", NewLedger())
-	s.Script("k", Behavior{Before: 300 * time.Millisecond})
+	s.Ledger.Script("k", Behavior{Before: 300 * time.Millisecond})
 	done := make(chan error, 1)
 	go func() {
 		_, err := send(t, s.URL(), Request{Path: "/charge", Key: "k"})
