@@ -141,11 +141,11 @@ type Record struct {
 	AttemptID string `json:"attempt_id"`
 	// OwnerNode and OwnerSession name the process running the attempt. A
 	// session changes on every start, so a restarted owner is detectable.
-	OwnerNode    NodeID         `json:"owner_node"`
-	OwnerSession string         `json:"owner_session"`
+	OwnerNode    NodeID `json:"owner_node"`
+	OwnerSession string `json:"owner_session"`
 	// TimeoutMS is the time limit of the attempt.
 	TimeoutMS int64          `json:"timeout_ms,omitempty"`
-	Response     *SavedResponse `json:"response,omitempty"`
+	Response  *SavedResponse `json:"response,omitempty"`
 	// RetryAllowed is set on an unknown record after a "not done" verdict. The
 	// next request with this key and fingerprint becomes a new attempt.
 	RetryAllowed bool      `json:"retry_allowed,omitempty"`
