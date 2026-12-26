@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
@@ -130,7 +131,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req core.DispatchRequest) (*h
 		closeBody(req.Request)
 		return nil, "", err
 	}
-	resp, err := d.call(ctx, target, req.Request)
+	resp, err := d.call(ctx, target, req.Request, req.StartBy)
 	return resp, target.ID, err
 }
 
@@ -142,16 +143,16 @@ func (d *Dispatcher) DispatchTo(ctx context.Context, id core.CopyID, req *http.R
 		closeBody(req)
 		return nil, fmt.Errorf("%w: copy %s: %w", core.ErrNotSent, id, core.ErrNotFound)
 	}
-	return d.call(ctx, target, req)
+	return d.call(ctx, target, req, time.Time{})
 }
 
-func (d *Dispatcher) call(ctx context.Context, target core.ServiceCopy, req *http.Request) (*http.Response, error) {
+func (d *Dispatcher) call(ctx context.Context, target core.ServiceCopy, req *http.Request, startBy time.Time) (*http.Response, error) {
 	d.attempts.Add(1)
 	call := d.callRemote
 	if target.NodeID == d.opts.NodeID {
 		call = d.local.call
 	}
-	resp, err := call(ctx, target, withKnownBody(req))
+	resp, err := call(ctx, target, withKnownBody(req), startBy)
 	if err != nil {
 		d.attempts.Add(-1)
 		return nil, err
@@ -197,6 +198,17 @@ func ambiguousError(ctx context.Context, doing string, cause error) error {
 	}
 	return fmt.Errorf("%s: %s", doing, cause.Error())
 }
+
+// remaining returns the time left until by. A machine that slept may have a
+// monotonic clock that stood still, and the wall clock can be set back, so the
+// clock that is further ahead counts.
+func remaining(by time.Time) time.Duration {
+	now := time.Now()
+	return min(by.Sub(now), by.Round(0).Sub(now.Round(0)))
+}
+
+// tooLate reports that by has passed. The zero time never does.
+func tooLate(by time.Time) bool { return !by.IsZero() && remaining(by) <= 0 }
 
 // deadlineError is a deadline that the node running the request saw expire.
 type deadlineError struct{ message string }

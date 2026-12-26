@@ -27,6 +27,9 @@ const (
 // errSealed is returned for writes after a request was declared not sent.
 var errSealed = errors.New("connection abandoned before use")
 
+// errTooLate is returned for the first write of a request after its StartBy.
+var errTooLate = errors.New("the time to start the request has passed")
+
 // localCaller calls copies registered to this node.
 //
 // http.Transport silently repeats a request whose reused connection breaks if
@@ -65,8 +68,8 @@ func newLocalCaller() *localCaller {
 
 func (l *localCaller) close() { l.pooled.CloseIdleConnections() }
 
-func (l *localCaller) call(ctx context.Context, target core.ServiceCopy, req *http.Request) (*http.Response, error) {
-	sent := &sentTracker{}
+func (l *localCaller) call(ctx context.Context, target core.ServiceCopy, req *http.Request, startBy time.Time) (*http.Response, error) {
+	sent := &sentTracker{startBy: startBy}
 	out := outbound(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: sent.gotConn}), target, req)
 	transport := l.pooled
 	if mustNotReuse(out) {
@@ -152,6 +155,9 @@ type trackedConn struct {
 	mu     sync.Mutex
 	writes uint64
 	sealed bool
+	// startBy limits the write that follows the first mark writes.
+	startBy time.Time
+	mark    uint64
 }
 
 func (c *trackedConn) Write(p []byte) (int, error) {
@@ -160,9 +166,23 @@ func (c *trackedConn) Write(p []byte) (int, error) {
 		c.mu.Unlock()
 		return 0, errSealed
 	}
+	if c.writes == c.mark && tooLate(c.startBy) {
+		c.sealed = true
+		c.mu.Unlock()
+		return 0, errTooLate
+	}
 	c.writes++
 	c.mu.Unlock()
 	return c.Conn.Write(p)
+}
+
+// begin assigns the connection to a request that must start by the given time,
+// and returns the number of earlier writes.
+func (c *trackedConn) begin(startBy time.Time) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startBy, c.mark = startBy, c.writes
+	return c.writes
 }
 
 func (c *trackedConn) writeCount() uint64 {
@@ -184,6 +204,8 @@ func (c *trackedConn) sealUnused(mark uint64) bool {
 
 // sentTracker follows one request over the connections it was given.
 type sentTracker struct {
+	startBy time.Time
+
 	mu   sync.Mutex
 	conn *trackedConn
 	mark uint64
@@ -201,7 +223,7 @@ func (t *sentTracker) gotConn(info httptrace.GotConnInfo) {
 		t.sent = true // cannot tell, so assume the worst
 		return
 	}
-	t.conn, t.mark = c, c.writeCount()
+	t.conn, t.mark = c, c.begin(t.startBy)
 }
 
 // nothing reports that no byte was sent, and makes sure that none will be.
