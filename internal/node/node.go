@@ -167,7 +167,11 @@ func (n *Node) newControl(path, version string, bus *events.Bus, faults *fault.S
 		Consensus: n.raft, Membership: n.gossip, Store: n.store, Client: n.client, Events: bus,
 		Cluster: n.cluster, Resolver: operator{n.resolver},
 		CheckEndpoint: checkEndpoint(endpointcheck.New(n.dispatcher)),
-		Config:        configFile{path}, Faults: faults, Log: n.log,
+		Traffic: traffic.NewCollector(traffic.CollectorOptions{
+			NodeID: n.self.ID, Recorder: n.traffic, Registry: n.store, Membership: n.gossip, Peers: n.pool,
+			Logger: n.log, Now: time.Now,
+		}),
+		Config: configFile{path}, Faults: faults, Log: n.log,
 	})
 	if err != nil {
 		return fmt.Errorf("create control API: %w", err)
