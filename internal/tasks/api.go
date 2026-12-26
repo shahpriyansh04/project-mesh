@@ -159,22 +159,27 @@ func validKey(key string) bool {
 }
 
 func (m *Manager) serveGet(w http.ResponseWriter, r *http.Request) {
-	t, ok := m.find(r.Context(), r.PathValue("id"), 0)
-	if !ok {
-		errNotFound.write(w)
+	t, fail := m.find(r.Context(), r.PathValue("id"), 0)
+	if fail != nil {
+		fail.write(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]core.Task{"task": t.Task})
 }
 
-// find returns a task that has reached the given turn. If the local state does
-// not show it, it may only be behind.
-func (m *Manager) find(ctx context.Context, id string, turn uint64) (state.TaskStatus, bool) {
+// find returns a task that has reached the given turn, if there is one. If the
+// local state does not show it, it may only be behind.
+func (m *Manager) find(ctx context.Context, id string, turn uint64) (state.TaskStatus, *apiError) {
 	t, ok := m.opts.Store.TaskStatus(id)
-	if (!ok || t.Turn < turn) && m.barrier(ctx) == nil {
-		t, ok = m.opts.Store.TaskStatus(id)
+	if !ok || t.Turn < turn {
+		if m.barrier(ctx) != nil {
+			return t, errNoQuorum
+		}
+		if t, ok = m.opts.Store.TaskStatus(id); !ok {
+			return t, errNotFound
+		}
 	}
-	return t, ok
+	return t, nil
 }
 
 func (m *Manager) serveStep(w http.ResponseWriter, r *http.Request) {
@@ -216,10 +221,10 @@ func (m *Manager) authorize(r *http.Request) (uint64, *apiError) {
 	if !strings.EqualFold(scheme, "Bearer") || err != nil || turn == 0 {
 		return 0, errBadToken
 	}
-	t, ok := m.find(r.Context(), r.PathValue("id"), turn)
+	t, fail := m.find(r.Context(), r.PathValue("id"), turn)
 	switch {
-	case !ok:
-		return 0, errNotFound
+	case fail != nil:
+		return 0, fail
 	case turn < t.Turn:
 		return 0, verdictError(state.StepNotOwner)
 	case turn > t.Turn || subtle.ConstantTimeCompare([]byte(token), []byte(t.Token)) != 1:
