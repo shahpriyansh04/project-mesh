@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TrafficWindow } from "../api.ts";
 import { layoutMachines, maxLabelled, maxLinked, minLinkedWidth } from "../maplayout.ts";
 import type { Machine, MapLink, MeshMap, Selection } from "../meshmap.ts";
-import { plural } from "../format.ts";
+import { formatCount, plural } from "../format.ts";
 import { formatRate } from "../traffic.ts";
 import { Mark } from "../ui/Mark.tsx";
 import { MapLinks } from "./MapLinks.tsx";
@@ -15,13 +15,11 @@ interface Props {
   /** The machines the selection concerns, or null without one. */
   lit: Set<string> | null;
   window: TrafficWindow;
-  /** False while there are no current numbers. */
-  counted: boolean;
   onSelect: (selection: Selection) => void;
 }
 
-export const MapCanvas = memo(function MapCanvas({ map, selection, lit, window, counted, onSelect }: Props) {
-  const { machines, links, strays } = map;
+export const MapCanvas = memo(function MapCanvas({ map, selection, lit, window, onSelect }: Props) {
+  const { machines, links, strays, coveredSeconds, partial, missing } = map;
   const [ref, width] = useWidth();
   const dense = machines.length > maxLinked;
   const linked = !dense && width >= minLinkedWidth;
@@ -29,7 +27,7 @@ export const MapCanvas = memo(function MapCanvas({ map, selection, lit, window, 
     () => (linked ? layoutMachines(width, machines.map((m) => m.copies.length)) : null),
     [linked, width, machines],
   );
-  const quiet = counted && machines.every((m) => !m.entry?.requests) && links.length === 0;
+  const quiet = coveredSeconds > 0 && machines.every((m) => !m.entry?.requests) && links.length === 0;
   const busiest = Math.max(0, ...machines.map((m) => m.handled?.perSecond ?? 0));
 
   return (
@@ -90,7 +88,7 @@ export const MapCanvas = memo(function MapCanvas({ map, selection, lit, window, 
             </Mark>
           </p>
         )}
-        {quiet && <p>No requests in the last {window} s.</p>}
+        {quiet && <p>{partial.length + missing.length > 0 ? "No requests counted so far." : `No requests in the last ${window} s.`}</p>}
         <p>
           {dense
             ? "Choose a machine to see where its requests go. The bar compares what the machines handle. "
@@ -112,7 +110,7 @@ function LinkList({ links }: { links: MapLink[] }) {
       {links.map((l) => (
         <li key={`${l.from} ${l.to}`}>
           {l.fromName} to {l.toName}: {formatRate(l.perSecond)}, {plural(l.requests, "request")}
-          {l.failed > 0 && `, ${l.failed} failed`}
+          {l.failed > 0 && `, ${formatCount(l.failed)} failed`}
         </li>
       ))}
     </ul>
@@ -122,7 +120,7 @@ function LinkList({ links }: { links: MapLink[] }) {
 function sendsText(machine: Machine, links: MapLink[]): string {
   const out = links.filter((l) => l.from === machine.node.id);
   return out
-    .map((l) => `${formatRate(l.perSecond)} to ${l.toName}${l.failed > 0 ? ` (${l.failed} failed)` : ""}`)
+    .map((l) => `${formatRate(l.perSecond)} to ${l.toName}${l.failed > 0 ? ` (${formatCount(l.failed)} failed)` : ""}`)
     .join(", ");
 }
 

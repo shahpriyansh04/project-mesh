@@ -1,7 +1,7 @@
 import { formatClock, formatCount } from "../format.ts";
 import { maxCopies, maxCopyRows, type Box } from "../maplayout.ts";
 import { machineState, shownCopies, type Machine, type MapCopy, type Selection } from "../meshmap.ts";
-import { formatRate, formatShare } from "../traffic.ts";
+import { formatRate } from "../traffic.ts";
 import { Mark } from "../ui/Mark.tsx";
 
 interface Props {
@@ -110,10 +110,9 @@ interface CopyProps {
   onSelect: (selection: Selection) => void;
 }
 
-export function CopyButton({ copy: { copy, state, counts }, selection, compact, counted, onSelect }: CopyProps) {
+export function CopyButton({ copy: { copy, state, counts, percent }, selection, compact, counted, onSelect }: CopyProps) {
   const selected = selection?.kind === "copy" && selection.id === copy.id;
   const related = selection !== null && selection.kind !== "machine" && selection.service === copy.service;
-  const share = counted && counts?.share != null ? counts : null;
   return (
     <button
       type="button"
@@ -124,9 +123,9 @@ export function CopyButton({ copy: { copy, state, counts }, selection, compact, 
     >
       <Mark tone={state.tone}>{copy.service}</Mark>
       {compact || copy.routable ? <span className="hidden">, {state.text}</span> : <span className="why">{state.text}</span>}{" "}
-      {!compact && copy.routable && share && (
+      {!compact && copy.routable && counted && counts && percent && (
         <span className="map-share">
-          <b>{formatShare(share.share ?? 0)}</b> <span className="soft">{formatCount(share.requests)}</span>
+          <b>{percent}</b> <span className="soft">{formatCount(counts.requests)}</span>
         </span>
       )}
     </button>

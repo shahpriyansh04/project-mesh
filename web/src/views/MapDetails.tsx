@@ -88,6 +88,7 @@ function MachineDetails({ machine, links, window }: { machine: Machine; links: M
           {machine.lastReport ? `It last did at ${formatClock(machine.lastReport)}.` : "It has not done so yet."}
         </p>
       )}
+      {figures === "waiting" && <p className="soft">Counting…</p>}
       {figures === "known" && coveredSeconds < window && (
         <p className="soft">It has counted for {Math.round(coveredSeconds)} s, not the full {window} s.</p>
       )}
@@ -97,7 +98,7 @@ function MachineDetails({ machine, links, window }: { machine: Machine; links: M
   );
 }
 
-function CopyDetails({ copy: { copy, state, counts } }: { copy: MapCopy }) {
+function CopyDetails({ copy: { copy, state, counts, percent } }: { copy: MapCopy }) {
   return (
     <dl className="figures">
       <Item label="State">
@@ -116,7 +117,7 @@ function CopyDetails({ copy: { copy, state, counts } }: { copy: MapCopy }) {
           <Item label="Handles">
             {formatRate(counts.per_second)} <span className="soft">{plural(counts.requests, "request")}</span>
           </Item>
-          <Item label={`Share of ${copy.service}`}>{counts.share === null ? "–" : formatShare(counts.share)}</Item>
+          <Item label={`Share of ${copy.service}`}>{percent ?? "–"}</Item>
           <Item label="Failed">
             <Failed failed={counts.failed} requests={counts.requests} />
           </Item>

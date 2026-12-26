@@ -1,5 +1,6 @@
 import { flowFor, maxLabelled, routeLink, strokeFor, type MapLayout, type Route } from "../maplayout.ts";
 import type { Machine, MapLink, Selection } from "../meshmap.ts";
+import { formatCount } from "../format.ts";
 import { formatRate } from "../traffic.ts";
 
 interface Props {
@@ -32,7 +33,7 @@ export function MapLinks({ layout, machines, links, selection }: Props) {
                 {formatRate(link.perSecond)}
                 {link.failed > 0 && (
                   <tspan className="failed" x={route.label.x} dy="15">
-                    {link.failed} failed
+                    {formatCount(link.failed)} failed
                   </tspan>
                 )}
               </text>

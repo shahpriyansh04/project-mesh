@@ -1,7 +1,6 @@
 import { memo, useState } from "react";
 import { byName, formatCount, matches, plural } from "../format.ts";
 import type { MapCopy, MapService, Selection } from "../meshmap.ts";
-import { formatShare } from "../traffic.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { SearchField, usePage } from "../ui/List.tsx";
 import { Mark } from "../ui/Mark.tsx";
@@ -69,16 +68,16 @@ function Split({ service, machine }: { service: MapService; machine: string }) {
   const parts = service.copies.filter((c) => (c.counts?.share ?? 0) > 0);
   return (
     <span className="split">
-      {parts.map(({ copy, machine: name, state, counts }) => {
+      {parts.map(({ copy, machine: name, state, counts, percent }) => {
         const share = counts?.share ?? 0;
         const down = state.tone === "bad";
-        const label = `${name} ${formatShare(share)}${down ? `, ${state.text}` : ""}`;
+        const label = `${name} ${percent ?? ""}${down ? `, ${state.text}` : ""}`;
         const className = `part${copy.node_id === machine ? " lit" : ""}${down ? " off" : ""}`;
         return (
           <span key={copy.id} className={className} style={{ width: `${share * 100}%` }} title={label}>
             {share >= labelRoom ? (
               <>
-                <span className="part-name">{name}</span> <span>{formatShare(share)} </span>
+                <span className="part-name">{name}</span> <span>{percent} </span>
               </>
             ) : (
               <span className="hidden">{label}</span>
@@ -101,14 +100,14 @@ function Copies({ service, copyId }: { service: MapService; copyId: string }) {
   );
 }
 
-function CopyRow({ copy: { copy, state, machine, counts }, current }: { copy: MapCopy; current: boolean }) {
+function CopyRow({ copy: { copy, state, machine, counts, percent }, current }: { copy: MapCopy; current: boolean }) {
   return (
     <li aria-current={current || undefined}>
       <Mark tone={state.tone}>
         {machine} <span className="mono soft">:{copy.port}</span>
         {state.tone === "ok" ? <span className="hidden">, answering</span> : <span className="soft"> {state.text}</span>}
       </Mark>
-      <b>{counts?.share != null ? formatShare(counts.share) : "–"}</b>
+      <b>{percent ?? "–"}</b>
       <span className="soft">
         {counts ? formatCount(counts.requests) : "–"}
         <span className="hidden"> requests</span>

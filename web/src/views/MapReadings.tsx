@@ -1,17 +1,18 @@
 import { memo } from "react";
-import type { MeshTraffic, TrafficWindow } from "../api.ts";
+import type { MeshTraffic } from "../api.ts";
 import { formatCount, formatDuration, plural } from "../format.ts";
 import { formatRate, formatShare } from "../traffic.ts";
 
 interface Props {
   traffic: MeshTraffic | null;
-  window: TrafficWindow;
+  /** How far back the numbers reach. */
+  seconds: number;
   /** What to say while there are no numbers. */
   waiting: string;
 }
 
 /** What entered the mesh, all machines together. */
-export const MapReadings = memo(function MapReadings({ traffic, window, waiting }: Props) {
+export const MapReadings = memo(function MapReadings({ traffic, seconds, waiting }: Props) {
   const total = traffic?.ingress;
   const none = total?.requests === 0;
   return (
@@ -20,7 +21,7 @@ export const MapReadings = memo(function MapReadings({ traffic, window, waiting 
         <dt>Repeats answered without running again</dt>
         <dd>
           <strong>{total ? formatCount(total.replayed) : "–"}</strong>{" "}
-          {total ? `in the last ${window} s, with the saved response` : waiting}
+          {total ? `in the last ${seconds} s, with the saved response` : waiting}
         </dd>
       </div>
       <div>

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MeshContext, type Mesh } from "./mesh.ts";
-import { makeCopy, makeNode, makeSnapshot, makeTraffic } from "./testdata.ts";
+import { makeCopy, makeCovered, makeNode, makeSnapshot, makeTraffic } from "./testdata.ts";
 import { MapView } from "./views/Map.tsx";
 
 type Answer = () => Promise<Response>;
@@ -10,7 +10,7 @@ let answers: Record<string, Answer>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  answers = { "10": json(makeTraffic()), "60": json(makeTraffic({ window_seconds: 60, ingress: { ...makeTraffic().ingress, replayed: 55 } })) };
+  answers = { "10": json(makeTraffic()), "60": json(makeTraffic({ window_seconds: 60, ...makeCovered(60, 60, 60), ingress: { ...makeTraffic().ingress, replayed: 55 } })) };
   vi.stubGlobal("fetch", (url: string) => (answers[url.split("window=")[1] ?? ""] ?? json({}, 404))());
   vi.stubGlobal(
     "ResizeObserver",
@@ -116,6 +116,64 @@ it("never shows the numbers of the other window", async () => {
   await settle();
   expect(repeats()).toContain("55");
   expect(repeats()).toContain("last 60 s");
+});
+
+const idle = { ingress: { requests: 0, per_second: 0, failed: 0, replayed: 0, p50_ms: null, p95_ms: null }, entries: [], copies: [], links: [] };
+
+it("counts instead of claiming silence when no machine has measured any time", async () => {
+  answers["10"] = json(makeTraffic({ ...idle, ...makeCovered(0, 0, 0) }));
+  await open();
+  expect(repeats()).toMatch(/–.*counting/);
+  expect(document.body.textContent).not.toMatch(/No requests|0\/s|just started/);
+});
+
+it("says who has counted for less than the window", async () => {
+  answers["10"] = json(makeTraffic({ ...idle, ...makeCovered(10, 3, 10) }));
+  await open();
+  expect(screen.getByText("laptop-b has counted for only 3 s")).toBeTruthy();
+  expect(screen.getByText("No requests counted so far.")).toBeTruthy();
+
+  answers["10"] = json(makeTraffic({ ...idle, ...makeCovered(4, 3, 4) }));
+  await settle(2000);
+  expect(screen.getByText("laptop-a, laptop-b and laptop-c have counted for less than 10 s")).toBeTruthy();
+  expect(repeats()).toContain("in the last 4 s");
+
+  answers["10"] = json(makeTraffic({ ...idle, ...makeCovered(10, 10, 10) }));
+  await settle(2000);
+  expect(screen.queryByText(/counted for/)).toBeNull();
+  expect(screen.getByText("No requests in the last 10 s.")).toBeTruthy();
+});
+
+it("shows dashes on a machine that has just started to count", async () => {
+  answers["10"] = json(makeTraffic(makeCovered(10, 0, 10)));
+  await open();
+  expect(screen.getByText("laptop-b has just started to count")).toBeTruthy();
+  expect(machine("laptop-b").textContent).toMatch(/Enters here–Handles–/);
+  expect(machine("laptop-b").textContent).not.toContain("75%");
+});
+
+it("returns the focus to what opened the details", async () => {
+  await open();
+  const name = screen.getByRole("button", { name: "laptop-b" });
+  fireEvent.click(name);
+  screen.getByRole("button", { name: /^Close/ }).focus();
+  fireEvent.click(screen.getByRole("button", { name: /^Close/ }));
+  expect(document.activeElement).toBe(name);
+
+  const copy = within(machine("laptop-a")).getByRole("button", { name: /^users/ });
+  fireEvent.click(copy);
+  screen.getByRole("button", { name: /^Close/ }).focus();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  expect(document.activeElement).toBe(copy);
+});
+
+it("leaves the focus alone when Escape is pressed outside of the details", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "laptop-b" }));
+  const other = screen.getByRole("button", { name: "60 s" });
+  other.focus();
+  fireEvent.keyDown(other, { key: "Escape" });
+  expect(document.activeElement).toBe(other);
 });
 
 it("removes the numbers when they cannot be loaded, and brings them back", async () => {

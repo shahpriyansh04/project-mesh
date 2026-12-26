@@ -2,6 +2,7 @@
 
 import type { Copy, Counts, EntryCounts, MeshNode, MeshTraffic, Service } from "./api.ts";
 import { byName, copyState, type CopyState } from "./format.ts";
+import { formatSplit } from "./traffic.ts";
 
 export interface MapCopy {
   copy: Copy;
@@ -9,6 +10,8 @@ export interface MapCopy {
   machine: string;
   /** Null while the numbers are not known. */
   counts: (Counts & { share: number | null }) | null;
+  /** The share as text. Those of one service add up to 100%. Null without requests. */
+  percent: string | null;
 }
 
 export interface Handled {
@@ -22,7 +25,7 @@ export interface Handled {
 export interface Machine {
   node: MeshNode;
   copies: MapCopy[];
-  /** "none": the machine did not report, so nothing may be shown for it. */
+  /** "waiting": nothing is counted yet. "none": it did not report. Neither may look like zero. */
   figures: "waiting" | "none" | "known";
   lastReport: string | null;
   coveredSeconds: number;
@@ -58,7 +61,16 @@ export interface MissingMachine {
   lastReport: string | null;
 }
 
+/** A machine that reports, but has counted for less than the window, as after a restart. */
+export interface PartialMachine {
+  name: string;
+  seconds: number;
+}
+
 export interface MeshMap {
+  /** The longest time that a machine has counted for. 0 means that there are no numbers yet. */
+  coveredSeconds: number;
+  partial: PartialMachine[];
   machines: Machine[];
   services: MapService[];
   /** Between two different machines of the list. */
@@ -75,15 +87,18 @@ export type Selection =
   | { kind: "service"; service: string }
   | null;
 
-export function buildMap(nodes: MeshNode[], services: Service[], traffic: MeshTraffic | null): MeshMap {
+export function buildMap(nodes: MeshNode[], services: Service[], answer: MeshTraffic | null): MeshMap {
+  const coveredSeconds = Math.max(0, ...(answer?.nodes ?? []).map((n) => (n.reported ? n.covered_seconds : 0)));
+  // Zeros from machines that have measured no time say nothing.
+  const traffic = coveredSeconds > 0 ? answer : null;
   const sorted = [...nodes].sort(byName);
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
-  const reports = new Map(traffic?.nodes.map((n) => [n.node_id, n]));
+  const reports = new Map(answer?.nodes.map((n) => [n.node_id, n]));
   const entries = new Map(traffic?.entries.map((e) => [e.node_id, e]));
   const countsById = new Map(traffic?.copies.map((c) => [c.copy_id, c]));
 
-  const copiesOf = (service: Service): MapCopy[] =>
-    service.copies
+  const copiesOf = (service: Service): MapCopy[] => {
+    const copies = service.copies
       .map((copy) => ({
         copy,
         state: copyState(copy, nodeById.get(copy.node_id)),
@@ -91,6 +106,9 @@ export function buildMap(nodes: MeshNode[], services: Service[], traffic: MeshTr
         counts: countsById.get(copy.id) ?? null,
       }))
       .sort((a, b) => byName({ name: a.machine }, { name: b.machine }) || a.copy.port - b.copy.port);
+    const split = formatSplit(copies.map((c) => c.counts?.share ?? 0));
+    return copies.map((c, i) => ({ ...c, percent: c.counts?.share == null ? null : (split[i] ?? null) }));
+  };
 
   const mapServices = [...services].sort(byName).map((service) => {
     const copies = copiesOf(service);
@@ -102,12 +120,13 @@ export function buildMap(nodes: MeshNode[], services: Service[], traffic: MeshTr
   const machines = sorted.map((node): Machine => {
     const copies = allCopies.filter((c) => c.copy.node_id === node.id);
     const report = reports.get(node.id);
-    const known = report?.reported === true;
+    const reported = report?.reported === true;
+    const known = reported && report.covered_seconds > 0;
     const requests = sum(copies, (c) => c.counts?.requests ?? 0);
     return {
       node,
       copies,
-      figures: known ? "known" : traffic ? "none" : "waiting",
+      figures: known ? "known" : answer && !reported ? "none" : "waiting",
       lastReport: report?.last_report ?? null,
       coveredSeconds: report?.covered_seconds ?? 0,
       entry: known ? (entries.get(node.id) ?? null) : null,
@@ -133,11 +152,15 @@ export function buildMap(nodes: MeshNode[], services: Service[], traffic: MeshTr
   });
 
   return {
+    coveredSeconds,
+    partial: machines
+      .filter((m) => answer && m.figures !== "none" && m.coveredSeconds < answer.window_seconds)
+      .map((m) => ({ name: m.node.name, seconds: m.coveredSeconds })),
     machines,
     services: mapServices,
     links: links.sort((a, b) => b.perSecond - a.perSecond),
     strays: allCopies.filter((c) => !nodeById.has(c.copy.node_id)),
-    missing: traffic ? missingFrom(traffic, sorted) : [],
+    missing: answer ? missingFrom(answer, sorted) : [],
   };
 }
 

@@ -104,6 +104,11 @@ export class FakeSocket {
   }
 }
 
+/** All three machines report, but have counted for these seconds only. */
+export function makeCovered(...seconds: [number, number, number]): Partial<MeshTraffic> {
+  return { nodes: seconds.map((covered_seconds, i) => ({ node_id: `n${i + 1}`, reported: true, covered_seconds, last_report: null })) };
+}
+
 /** The counts for makeSnapshot: n3 does not report, and n1 sends to n2. */
 export function makeTraffic(change: Partial<MeshTraffic> = {}): MeshTraffic {
   const counts = { requests: 40, per_second: 4, failed: 1, p50_ms: 4, p95_ms: 18 };
