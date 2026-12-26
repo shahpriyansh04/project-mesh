@@ -21,8 +21,12 @@ import (
 // Conns is the part of rpc.Pool that a Manager needs.
 type Conns interface {
 	core.PeerConns
-	// Prune closes the connections to removed nodes.
+	// Prune closes the connections to removed nodes and outdated addresses.
 	Prune()
+	// Hint notes the address that a node has announced itself.
+	Hint(id core.NodeID, addr string)
+	// Dial makes a separate connection to a node at a certain address.
+	Dial(id core.NodeID, addr string) (*grpc.ClientConn, error)
 }
 
 // Options configures a Manager. The fields up to Logger are required; zero
@@ -56,6 +60,8 @@ type Manager struct {
 	// Semaphores rather than mutexes, as they are held during network calls.
 	config  semaphore // one change of the Raft configuration at a time
 	removal semaphore // one removal at a time
+
+	joinFailures limiter
 
 	mu       sync.Mutex
 	removing core.NodeID // being removed by this node, as the leader

@@ -20,7 +20,10 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/state"
 )
 
-const joinTimeout = 20 * time.Second
+const (
+	joinTimeout = 20 * time.Second
+	maxVersion  = 64
+)
 
 var hostPattern = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,62}))*\.?$`)
 
@@ -37,11 +40,36 @@ type applicant struct {
 func (m *Manager) handleJoin(ctx context.Context, req *meshv1.JoinRequest) (*meshv1.JoinResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
+	if _, passedOn := rpc.PeerID(ctx); passedOn {
+		// The member that passed it on has counted it already.
+		return m.answerJoin(ctx, req, true)
+	}
+	// A token that is good as far as this node knows is let through, so that
+	// nobody can shut out others by failing on purpose.
+	if m.joinFailures.exhausted(time.Now()) && !m.hasUsableToken(req) {
+		return nil, ErrTooManyFailures
+	}
+	resp, err := m.answerJoin(ctx, req, false)
+	if err != nil && !retryable(err) && !isContextError(err) {
+		m.joinFailures.add(time.Now())
+	}
+	return resp, err
+}
+
+func (m *Manager) hasUsableToken(req *meshv1.JoinRequest) bool {
+	t, err := identity.ParseToken(req.GetToken())
+	if err != nil {
+		return false
+	}
+	known, ok := m.opts.Store.Token(t.Hash())
+	return ok && (known.UsedBy == "" && m.opts.Now().Before(known.ExpiresAt) || known.UsedBy == core.NodeID(req.GetNodeId()))
+}
+
+func (m *Manager) answerJoin(ctx context.Context, req *meshv1.JoinRequest, passedOn bool) (*meshv1.JoinResponse, error) {
 	a, err := m.checkJoin(req)
 	if err != nil {
 		return nil, err
 	}
-	_, passedOn := rpc.PeerID(ctx)
 	if !passedOn {
 		if err := checkReachable(ctx, a.node); err != nil {
 			return nil, err
@@ -84,6 +112,9 @@ func (m *Manager) checkJoin(req *meshv1.JoinRequest) (applicant, error) {
 }
 
 func checkNode(n core.Node) error {
+	if len(n.Version) > maxVersion {
+		return fmt.Errorf("%w: the version is too long", core.ErrInvalid)
+	}
 	if err := core.ValidateName(n.Name); err != nil {
 		return err
 	}
@@ -140,14 +171,19 @@ func checkReachable(ctx context.Context, n core.Node) error {
 // admit registers the applicant. Every step may be repeated, so a node whose
 // reply got lost simply asks again.
 func (m *Manager) admit(ctx context.Context, a applicant) (*meshv1.JoinResponse, error) {
+	if err := m.opts.Raft.Barrier(ctx); err != nil {
+		return nil, fmt.Errorf("join: %w", err)
+	}
+	// Anyone can ask. Without a good token nobody gets to write to the log, to
+	// hold up other changes or to learn which names exist.
+	if err := verdictError(m.judge(a)); err != nil {
+		return nil, err
+	}
 	// Held to the end, lest the autopilot takes the node for a half-finished join.
 	if err := m.config.acquire(ctx); err != nil {
 		return nil, err
 	}
 	defer m.config.release()
-	if err := m.opts.Raft.Barrier(ctx); err != nil {
-		return nil, fmt.Errorf("join: %w", err)
-	}
 	c, ok := m.opts.Store.Cluster()
 	if !ok {
 		return nil, fmt.Errorf("%w: the cluster is still being created", core.ErrNoLeader)
@@ -155,7 +191,7 @@ func (m *Manager) admit(ctx context.Context, a applicant) (*meshv1.JoinResponse,
 	if m.opts.Store.Removed(a.node.ID) {
 		return nil, ErrNodeRemoved
 	}
-	// Check the name first: the token should survive a typing error.
+	// Before the token is used up: it should survive a typing error.
 	for _, n := range m.opts.Store.Nodes() {
 		if n.Name == a.node.Name && n.ID != a.node.ID {
 			return nil, fmt.Errorf("%w: %s", ErrNameTaken, a.node.Name)
@@ -185,6 +221,24 @@ func (m *Manager) admit(ctx context.Context, a applicant) (*meshv1.JoinResponse,
 		CertificateDer: cert, CaCertificateDer: c.CACertDER, GossipKey: c.GossipKey, ClusterId: c.ID,
 		Peers: m.peersFor(a.node.ID),
 	}, nil
+}
+
+// judge predicts the verdict on the token from the local state. The one that
+// counts is given when the token is consumed.
+func (m *Manager) judge(a applicant) state.TokenVerdict {
+	t, ok := m.opts.Store.Token(a.token.Hash())
+	switch {
+	case !ok:
+		return state.TokenUnknown
+	case t.UsedBy == a.node.ID && t.KeyHash == a.csr.KeyHash:
+		return state.TokenAccepted
+	case t.UsedBy != "":
+		return state.TokenUsed
+	case !m.opts.Now().Before(t.ExpiresAt):
+		return state.TokenExpired
+	default:
+		return state.TokenAccepted
+	}
 }
 
 func verdictError(v state.TokenVerdict) error {
