@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"reflect"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -321,12 +322,31 @@ func TestBadPeerData(t *testing.T) {
 			}
 		})
 	}
-	for name, resp := range map[string]*meshv1.ReportResponse{
-		"empty": {}, "nil copy": copies(nil), "unknown copy": copies(&meshv1.CopyTraffic{CopyId: "y", Series: seriesOf(1, 0)}),
-	} {
-		if _, err := checkReport(resp, 10); err != nil {
+	for name, resp := range map[string]*meshv1.ReportResponse{"empty": {}, "nil copy": copies(nil)} {
+		if _, err := checkReport(resp, 10, map[core.CopyID]bool{"x": true}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A peer must not be able to fill the memory with copies that do not exist.
+func TestOnlyRegisteredCopiesAreKept(t *testing.T) {
+	raw := &meshv1.ReportResponse{CoveredSeconds: 10}
+	add := func(id string, requests uint64) {
+		raw.Copies = append(raw.Copies, &meshv1.CopyTraffic{CopyId: id, Series: seriesOf(requests, 0)})
+	}
+	add("busy", 3)
+	add("idle", 0)
+	for i := range 100_000 {
+		add(strconv.Itoa(i), 1)
+	}
+	add("0", 1) // not even looked at twice
+	got, err := checkReport(raw, 10, map[core.CopyID]bool{"busy": true, "idle": true, "unmentioned": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.copies) != 1 || got.copies["busy"].requests != 3 {
+		t.Errorf("%d copies are kept, want only the busy one", len(got.copies))
 	}
 }
 

@@ -121,8 +121,7 @@ func summarize(window int, nodes []core.Node, copies []core.ServiceCopy, reports
 	return out
 }
 
-// addCopies fills in what was sent to the registered copies. Others are
-// ignored: they were removed, or a peer made them up.
+// addCopies fills in what was sent to the registered copies.
 func (s *Summary) addCopies(nodes []core.Node, copies []core.ServiceCopy, reports []*report) {
 	type pair struct{ from, to core.NodeID }
 	links := map[pair]*Rate{}

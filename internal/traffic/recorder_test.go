@@ -97,6 +97,52 @@ func TestClockJumps(t *testing.T) {
 	step("awake", 25*time.Second, 25*time.Second, 25+slots, 22+slots)
 }
 
+// Clocks that drift apart, or that NTP slews, are no sleep. A sleep is noticed
+// all the same, whether the clock is read often or hardly ever.
+func TestClockDrift(t *testing.T) {
+	const ppm = 1e-6
+	for _, tt := range []struct {
+		name  string
+		drift float64
+		every time.Duration
+	}{
+		{"none", 0, time.Second},
+		{"wall clock fast", 20 * ppm, 5 * time.Second},
+		{"wall clock slow", -20 * ppm, 5 * time.Second},
+		{"slewed", 500 * ppm, 5 * time.Second},
+		{"slewed back", -500 * ppm, 5 * time.Second},
+		{"read once an hour", 20 * ppm, time.Hour},
+		{"read once a day", 20 * ppm, 24 * time.Hour},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newClock(newFakeClock().now)
+			var passed, slept time.Duration
+			read := func() (int64, int64) {
+				return c.at(passed, passed+time.Duration(float64(passed)*tt.drift)+slept)
+			}
+			for passed = 0; passed <= 30*24*time.Hour; passed += tt.every {
+				if number, from := read(); number != int64(passed/time.Second) || from != 0 {
+					t.Fatalf("after %s: second %d covered from %d, though nothing happened", passed, number, from)
+				}
+			}
+			for i := range int64(3) {
+				before, _ := read()
+				passed += time.Second
+				slept += 5 * time.Second
+				if number, from := read(); number != before+1+slots || from != number+1 {
+					t.Errorf("sleep %d: second %d covered from %d after second %d", i, number, from, before)
+				}
+			}
+			passed += tt.every
+			slept += 5 * time.Second
+			before := c.epoch.Load().add
+			if read(); c.epoch.Load().add != before+slots {
+				t.Error("a sleep between two readings was missed")
+			}
+		})
+	}
+}
+
 func TestSleepEndsTheWindow(t *testing.T) {
 	r := NewRecorder(time.Now)
 	r.Ingress(time.Millisecond, false, false)
@@ -114,6 +160,10 @@ func TestConcurrentCounting(t *testing.T) {
 	clock := newFakeClock()
 	r := NewRecorder(clock.now)
 	const workers, each, copies = 8, 5000, 5
+	registered := map[core.CopyID]bool{}
+	for i := range copies {
+		registered[core.CopyID(fmt.Sprint(i))] = true
+	}
 	stop := make(chan struct{})
 	var reader, writers sync.WaitGroup
 	reader.Go(func() {
@@ -122,7 +172,7 @@ func TestConcurrentCounting(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				if _, err := checkReport(r.Report(60), 60); err != nil {
+				if _, err := checkReport(r.Report(60), 60, registered); err != nil {
 					t.Errorf("a report contradicts itself: %v", err)
 				}
 			}
@@ -207,7 +257,7 @@ func TestQuantiles(t *testing.T) {
 		}
 		clock.advance(time.Second)
 		slices.Sort(all)
-		report, err := checkReport(r.Report(60), 60)
+		report, err := checkReport(r.Report(60), 60, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

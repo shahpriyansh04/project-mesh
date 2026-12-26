@@ -95,14 +95,18 @@ func (c *Collector) gather(ctx context.Context, window int, g *gathering) {
 	defer close(g.done)
 	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
 	defer cancel()
-	nodes := c.opts.Registry.Nodes()
+	nodes, copies := c.opts.Registry.Nodes(), c.opts.Registry.Copies()
+	registered := make(map[core.CopyID]bool, len(copies))
+	for _, s := range copies {
+		registered[s.ID] = true
+	}
 	reports := make([]*report, len(nodes))
 	var wg sync.WaitGroup
 	for i, n := range nodes {
 		wg.Go(func() {
 			raw, err := c.ask(ctx, n.ID, window)
 			if err == nil {
-				reports[i], err = checkReport(raw, window)
+				reports[i], err = checkReport(raw, window, registered)
 			}
 			if err != nil {
 				c.opts.Logger.Debug("a node did not report its traffic", "node", n.ID, "err", err)
@@ -110,7 +114,7 @@ func (c *Collector) gather(ctx context.Context, window int, g *gathering) {
 		})
 	}
 	wg.Wait()
-	g.summary = summarize(window, nodes, c.opts.Registry.Copies(), reports)
+	g.summary = summarize(window, nodes, copies, reports)
 	c.noteReports(g.summary.Nodes)
 }
 
@@ -157,11 +161,13 @@ type report struct {
 	covered  int
 	replayed uint64
 	ingress  counts
-	copies   map[core.CopyID]counts
+	copies   map[core.CopyID]counts // registered ones with requests
 }
 
-// checkReport refuses what a sound node cannot have counted.
-func checkReport(raw *meshv1.ReportResponse, window int) (*report, error) {
+// checkReport refuses what a sound node cannot have counted. It skips copies
+// that are not registered, so that a peer cannot fill the memory with made-up
+// ones.
+func checkReport(raw *meshv1.ReportResponse, window int, registered map[core.CopyID]bool) (*report, error) {
 	covered := int(raw.GetCoveredSeconds())
 	if covered < 0 || covered > window {
 		return nil, fmt.Errorf("it covers %d of %d seconds", covered, window)
@@ -175,15 +181,22 @@ func checkReport(raw *meshv1.ReportResponse, window int) (*report, error) {
 	}
 	out := &report{
 		covered: covered, replayed: raw.GetReplayed(), ingress: ingress,
-		copies: make(map[core.CopyID]counts, len(raw.GetCopies())),
+		copies: map[core.CopyID]counts{},
 	}
 	for _, c := range raw.GetCopies() {
 		id := core.CopyID(c.GetCopyId())
+		if !registered[id] {
+			continue
+		}
 		if _, twice := out.copies[id]; twice {
 			return nil, fmt.Errorf("copy %q is listed twice", id)
 		}
-		if out.copies[id], err = checkSeries(c.GetSeries(), covered); err != nil {
+		sent, err := checkSeries(c.GetSeries(), covered)
+		if err != nil {
 			return nil, fmt.Errorf("copy %q: %w", id, err)
+		}
+		if sent.requests > 0 {
+			out.copies[id] = sent
 		}
 	}
 	return out, nil
