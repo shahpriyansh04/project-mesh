@@ -1,0 +1,38 @@
+{
+  "started_at": "2026-12-26T07:01:31.350417723Z",
+  "wall_seconds": 420.546481804,
+  "load_seconds_per_run": 8,
+  "runs": 100,
+  "passed": 100,
+  "first_seed": 268491350,
+  "failed_seeds": null,
+  "operations": 105327,
+  "keys": 18506,
+  "executions": 14435,
+  "duplicate_executions": 0,
+  "runs_with_linearizable_history": 100,
+  "unsettled_keys": 5022,
+  "answers": {
+    "ambiguous": 6415,
+    "executed": 12348,
+    "in_progress": 9209,
+    "key_reused": 4347,
+    "lost": 298,
+    "outcome_unknown": 22610,
+    "refused": 580,
+    "replayed": 47494,
+    "unavailable": 2026
+  },
+  "faults": {
+    "crash service": 54,
+    "hang responses": 50,
+    "kill leader": 51,
+    "kill node": 39,
+    "lose responses": 55,
+    "lossy links": 58,
+    "partition leader": 66,
+    "partition node": 56,
+    "slow links": 49,
+    "slow service": 55
+  }
+}
