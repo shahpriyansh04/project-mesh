@@ -140,12 +140,13 @@ type BeginParams struct {
 	AttemptID    string // unique per attempt, never reused
 	OwnerNode    core.NodeID
 	OwnerSession string
+	TimeoutMS    int64 // time limit of the attempt
 }
 
 // Begin claims the key. Only BeginAcquired permits executing the request.
 func (c *Client) Begin(ctx context.Context, p BeginParams) (BeginResult, error) {
 	var res BeginResult
-	err := c.do(ctx, beginRecord{p.Key, p.Fingerprint, p.AttemptID, p.OwnerNode, p.OwnerSession, c.now()}, &res)
+	err := c.do(ctx, beginRecord{p.Key, p.Fingerprint, p.AttemptID, p.OwnerNode, p.OwnerSession, p.TimeoutMS, c.now()}, &res)
 	return res, err
 }
 
