@@ -58,12 +58,12 @@ describe("copyState", () => {
   });
 
   it.each([
-    [copy({ routable: true }), makeNode({}), "routable"],
-    [copy({ routable: true }), makeNode({ liveness: "suspected" }), "last resort"],
-    [copy({}), makeNode({ liveness: "suspected" }), "node suspected"],
-    [copy({}), makeNode({ liveness: "dead" }), "node dead"],
-    [copy({}), makeNode({ draining: true }), "draining"],
-    [copy({ healthy: false }), makeNode({}), "unhealthy"],
+    [copy({ routable: true }), makeNode({}), "answering"],
+    [copy({ routable: true }), makeNode({ liveness: "suspected" }), "answering, last resort"],
+    [copy({}), makeNode({ liveness: "suspected" }), "slow to answer"],
+    [copy({}), makeNode({ liveness: "dead" }), "down"],
+    [copy({}), makeNode({ draining: true }), "leaving"],
+    [copy({ healthy: false }), makeNode({}), "failing its health check"],
   ])("case %#", (c, node, want) => expect(copyState(c, node).text).toBe(want));
 });
 

@@ -33,10 +33,10 @@ export function EventsView() {
   return (
     <>
       <div className="title">
-        <h1>Events</h1>
+        <h1>What happened</h1>
       </div>
       <p className="hint">
-        What this node noticed since it started.
+        What this machine noticed since it started.
         {status.events_dropped > 0 && ` ${formatCount(status.events_dropped)} events were left out by sampling.`}
       </p>
       <div className="tools">

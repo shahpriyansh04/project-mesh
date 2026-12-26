@@ -1,6 +1,6 @@
 /** Builders shared by the tests. */
 
-import type { MeshEvent, MeshNode, Snapshot, Status } from "./api.ts";
+import type { Copy, MeshEvent, MeshNode, Snapshot, Status } from "./api.ts";
 
 export function makeNode(change: Partial<MeshNode>): MeshNode {
   return {
@@ -15,6 +15,21 @@ export function makeNode(change: Partial<MeshNode>): MeshNode {
     since: "2027-01-01T00:00:00Z",
     raft_role: "voter",
     self: false,
+    ...change,
+  };
+}
+
+export function makeCopy(change: Partial<Copy>): Copy {
+  return {
+    id: "n1/users/9001",
+    service: "users",
+    node_id: "n1",
+    node_name: "laptop-a",
+    address: "127.0.0.1",
+    port: 9001,
+    health_path: "/health",
+    healthy: true,
+    routable: true,
     ...change,
   };
 }

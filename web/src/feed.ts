@@ -10,6 +10,8 @@ export interface FeedState {
   /** When the last message arrived, in ms since the epoch. */
   updatedAt: number;
   retryAt: number;
+  /** How far this browser's clock is ahead of the node's, in ms. */
+  clockSkew: number;
   requests: MeshEvent[];
   events: MeshEvent[];
 }
@@ -33,6 +35,7 @@ export class Feed {
     snapshot: null,
     updatedAt: 0,
     retryAt: 0,
+    clockSkew: 0,
     requests: [],
     events: [],
   };
@@ -119,7 +122,9 @@ export class Feed {
     this.#flushTimer = 0;
     const pending = this.#pending;
     this.#pending = [];
+    const newest = pending.at(-1);
     this.#set({
+      clockSkew: newest ? skewOf(newest, this.#state.clockSkew) : this.#state.clockSkew,
       requests: mergeEvents(pending.filter(isRequest), this.#state.requests),
       events: mergeEvents(pending.filter((event) => !isRequest(event)), this.#state.events),
       updatedAt: Date.now(),
@@ -141,6 +146,12 @@ export class Feed {
     }
     if (socket === this.#socket) this.#fresh = null;
   }
+}
+
+/** Delivery takes a moment, so only a clear change counts as a different clock. */
+function skewOf(event: MeshEvent, known: number): number {
+  const skew = Date.now() - Date.parse(event.time);
+  return Math.abs(skew - known) > 3000 ? skew : known;
 }
 
 function isRequest(event: MeshEvent): boolean {

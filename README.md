@@ -38,7 +38,7 @@ On a Mac without Go, use the package that `make macos` builds. It holds the prog
    ./mesh run
    ```
 
-3. Open <http://localhost:8081>, choose **Add node**, and run the command it shows on the next machine. A token works once and expires after 10 minutes. On Windows:
+3. Open <http://localhost:8081>, choose **Add a machine**, and run the command it shows on the next machine. A token works once and expires after 10 minutes. On Windows:
 
    ```powershell
    .\mesh.exe join --server 192.168.1.10:7443 --token TOKEN --name laptop-b --advertise 192.168.1.11

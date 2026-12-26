@@ -1,13 +1,12 @@
 export function Wordmark() {
   return (
     <span className="wordmark">
-      <svg viewBox="0 0 24 20" aria-hidden="true">
-        <path d="M12 4 4 16h16z" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
-        <circle cx="12" cy="4" r="3.6" fill="currentColor" />
-        <circle cx="4" cy="16" r="2.4" fill="currentColor" />
-        <circle cx="20" cy="16" r="2.4" fill="currentColor" />
+      <svg viewBox="0 0 22 22" aria-hidden="true">
+        <rect width="22" height="22" rx="6" />
+        <path d="M6 15.5V7l5 5 5-5v8.5" />
+        <circle cx="11" cy="12" r="2" />
       </svg>
-      Mesh
+      Project Mesh
     </span>
   );
 }
