@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shahpriyansh04/project-mesh/internal/cluster"
@@ -53,6 +54,8 @@ type Node struct {
 	log  *slog.Logger
 	// seeds are the nodes named in the reply to this node's join.
 	seeds []identity.Peer
+	// ready is set once the local state has caught up with the cluster.
+	ready atomic.Bool
 
 	store      *state.Store
 	client     *state.Client
@@ -138,7 +141,7 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 	})
 	n.ingress = proxy.NewServer(proxy.NewHandler(proxy.HandlerOptions{
 		Dispatcher: n.dispatcher, Protector: n.protector, Internal: n.tasks.Handler(),
-		Config: cfg.Proxy, Events: bus, Logger: log,
+		Ready: n.ready.Load, Config: cfg.Proxy, Events: bus, Logger: log,
 	}))
 	n.checker = health.New(health.Options{
 		NodeID: self.ID, Store: n.store, Publisher: n.gossip, Config: cfg.Health, Events: bus, Logger: log,
@@ -375,6 +378,7 @@ func (n *Node) registerOnce(ctx context.Context) error {
 	if err := n.raft.Barrier(ctx); err != nil {
 		return errors.Join(fmt.Errorf("wait for the cluster: %w", err), announceErr)
 	}
+	n.ready.Store(true)
 	if have, ok := n.store.Node(n.self.ID); ok {
 		want := n.self
 		want.JoinedAt, want.Draining = have.JoinedAt, have.Draining

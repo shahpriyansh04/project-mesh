@@ -22,10 +22,14 @@ demo: ## Three nodes and the sample services on this machine
 	./scripts/demo.sh
 
 e2e: ## End-to-end tests with real node processes
-	go test -tags e2e -timeout 30m ./test/e2e
+	go test -tags e2e -parallel 64 -timeout 30m ./test/e2e
 
-fault: ## 100 randomized fault runs
-	FAULT_RUNS=100 FAULT_SUMMARY=$(CURDIR)/results/faults.json go test -tags e2e -timeout 60m ./test/fault
+# Parent tests hold a cluster while their subtests wait for a free test slot, so
+# the end-to-end tests need more slots than cores.
+fault: ## 100 randomized fault runs, and 100 with agent tasks
+	FAULT_RUNS=100 FAULT_SUMMARY=$(CURDIR)/results/faults.json \
+	TASK_FAULT_RUNS=100 TASK_FAULT_SUMMARY=$(CURDIR)/results/task-faults.json \
+	go test -tags e2e -parallel 64 -timeout 120m ./test/fault
 
 bench: ## Measure and write docs/RESULTS.md
 	go run ./test/bench

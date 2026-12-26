@@ -31,9 +31,13 @@ type HandlerOptions struct {
 	// Internal serves the paths below /_mesh/. It receives the client's request
 	// unchanged. Without it they are answered with 404.
 	Internal http.Handler
-	Config   config.Proxy
-	Events   *events.Bus
-	Logger   *slog.Logger
+	// Ready reports whether this node has seen the whole service list since its
+	// start. Until then an unknown service is answered with 503, not 404.
+	// Without it the node counts as ready.
+	Ready  func() bool
+	Config config.Proxy
+	Events *events.Bus
+	Logger *slog.Logger
 }
 
 // Handler is the ingress. It serves http://<proxy>/<service>/<path>.
@@ -110,7 +114,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	rule := store.MatchRule(r.Method, "/"+service+path)
 	required := rule != nil && rule.IdempotencyKey == core.KeyRequired
 	if (key != "" || required) && len(store.CopiesOf(service)) == 0 {
-		writeUnknownService(w, service)
+		h.writeUnknownService(w, service)
 		return
 	}
 	switch {
@@ -185,7 +189,7 @@ func (h *Handler) serveUnprotected(
 			panic(http.ErrAbortHandler) // nobody is left to read an answer
 		}
 		h.opts.Logger.Warn("request failed", "service", service, "method", r.Method, "copy", event.Copy, "error", err)
-		writeFailure(w, service, err)
+		h.writeFailure(w, service, err)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }() // read errors are handled below
@@ -248,10 +252,10 @@ func writeResponse(w http.ResponseWriter, resp *http.Response) error {
 	})
 }
 
-func writeFailure(w http.ResponseWriter, service string, err error) {
+func (h *Handler) writeFailure(w http.ResponseWriter, service string, err error) {
 	switch {
 	case errors.Is(err, core.ErrUnknownService):
-		writeUnknownService(w, service)
+		h.writeUnknownService(w, service)
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "timeout", "the service did not answer in time")
 	case errors.Is(err, core.ErrNotSent):
@@ -261,7 +265,11 @@ func writeFailure(w http.ResponseWriter, service string, err error) {
 	}
 }
 
-func writeUnknownService(w http.ResponseWriter, service string) {
+func (h *Handler) writeUnknownService(w http.ResponseWriter, service string) {
+	if h.opts.Ready != nil && !h.opts.Ready() {
+		writeError(w, http.StatusServiceUnavailable, "no_quorum", "this node has just started and does not know all services yet")
+		return
+	}
 	writeError(w, http.StatusNotFound, "unknown_service", fmt.Sprintf("service %q is not registered", service))
 }
 

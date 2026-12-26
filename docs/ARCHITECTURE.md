@@ -84,7 +84,7 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 
 | Code | Status |
 | --- | --- |
-| `unknown_service`, `not_found` | 404 |
+| `unknown_service`, `not_found` | 404. A node that has just started answers `no_quorum` for an unknown service, until it has the whole service list |
 | `no_healthy_copy`, `no_quorum`, `draining` | 503 |
 | `upstream_error` | 502 |
 | `timeout` | 504 |

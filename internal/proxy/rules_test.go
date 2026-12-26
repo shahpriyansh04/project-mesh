@@ -217,3 +217,20 @@ func TestInternalPaths(t *testing.T) {
 		t.Errorf("the handler was called %d times, want once", calls)
 	}
 }
+
+// A node that has just started may not know a service that exists.
+func TestUnknownServiceBeforeReady(t *testing.T) {
+	m := newMesh(t, 10*time.Second)
+	ready := false
+	m.ingress.Config.Handler.(*Handler).opts.Ready = func() bool { return ready }
+	for _, header := range [][]string{nil, {"Idempotency-Key", "k"}} {
+		ready = false
+		if r := m.do("GET", "/nope/x", nil, header...); r.status != 503 || r.code != "no_quorum" {
+			t.Errorf("not ready: got %d %q, want 503 no_quorum", r.status, r.code)
+		}
+		ready = true
+		if r := m.do("GET", "/nope/x", nil, header...); r.status != 404 || r.code != "unknown_service" {
+			t.Errorf("ready: got %d %q, want 404 unknown_service", r.status, r.code)
+		}
+	}
+}
