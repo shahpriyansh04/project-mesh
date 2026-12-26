@@ -15,6 +15,7 @@ const (
 	targetRecoverySeconds = 5.0
 	targetAddedP99        = 10.0
 	targetFaultRuns       = 100
+	targetTakeoverSeconds = 10.0
 )
 
 // report renders the results as Markdown. It only shows what was measured.
@@ -32,6 +33,9 @@ func report(r Results) string {
 		"One service with a copy on every node; requests enter at all nodes in turn. Three nodes vote, the others do not. "+
 			"All nodes share one machine, so its processor is loaded more with every node.")
 	writeFaults(&b, r)
+	writeSteps(&b, r)
+	writeTakeover(&b, r)
+	writeTaskFaults(&b, r)
 	return b.String()
 }
 
@@ -64,15 +68,7 @@ func writeTargets(b *strings.Builder, r Results) {
 	}
 	duplicates := []string{"Duplicate executions of keyed requests", "0 in 100 fault runs", notMeasured, ""}
 	if f := r.Faults; f != nil && f.Runs > 0 {
-		duplicates[2] = fmt.Sprintf("%d in %d fault runs", f.Duplicates, f.Runs)
-		switch {
-		case f.Duplicates > 0:
-			duplicates[3] = verdict(false)
-		case f.Runs < targetFaultRuns:
-			duplicates[3] = "met so far, fewer runs than the target"
-		default:
-			duplicates[3] = verdict(true)
-		}
+		duplicates[2], duplicates[3] = duplicateRuns(f.Duplicates, f.Runs)
 	}
 	unprotected := []string{"Added p99 latency, unprotected request", "under 10 ms", notMeasured, ""}
 	near, okNear := r.Latency.addedP99(rowLocal)
@@ -85,7 +81,34 @@ func writeTargets(b *strings.Builder, r Results) {
 	if added, ok := r.Latency.addedP99(rowProtected); ok && okNear {
 		protected[2] = fmt.Sprintf("%s over a direct call, %s over an unprotected request", ms(added), ms(added-near))
 	}
-	table(b, []string{"Metric", "Target", "Measured", "Verdict"}, [][]string{recovery, duplicates, unprotected, protected})
+	takeover := []string{"Takeover after an agent’s machine dies", "under 10 s", notMeasured, ""}
+	if worst, ok := r.Takeover.worst(); ok {
+		takeover[2], takeover[3] = seconds(worst)+" (worst trial)", verdict(worst < targetTakeoverSeconds)
+	}
+	repeated := []string{"Repeated side effects of agent steps", "0 in 100 fault runs", notMeasured, ""}
+	if f := r.TaskFaults; f != nil && f.Runs > 0 {
+		repeated[2], repeated[3] = duplicateRuns(f.Duplicates, f.Runs)
+	}
+	step := []string{"Added p99 latency per step", "report it", notMeasured, ""}
+	if added, ok := r.Steps.added(p99); ok {
+		step[2] = ms(added) + " over a protected request"
+	}
+	table(b, []string{"Metric", "Target", "Measured", "Verdict"},
+		[][]string{recovery, duplicates, unprotected, protected, takeover, repeated, step})
+}
+
+// duplicateRuns returns the measured value and the verdict for a target of no
+// duplicates in 100 runs.
+func duplicateRuns(duplicates, runs int) (measured, result string) {
+	measured = fmt.Sprintf("%d in %d fault runs", duplicates, runs)
+	switch {
+	case duplicates > 0:
+		return measured, verdict(false)
+	case runs < targetFaultRuns:
+		return measured, "met so far, fewer runs than the target"
+	default:
+		return measured, verdict(true)
+	}
 }
 
 func writeLatency(b *strings.Builder, r Results) {
@@ -271,7 +294,77 @@ func writeFaults(b *strings.Builder, r Results) {
 	table(b, []string{"Fault runs", ""}, rows)
 	table(b, []string{"Fault", "Times"}, counts(f.Faults))
 	table(b, []string{"Answer to a client", "Times"}, counts(f.Answers))
-	fmt.Fprintf(b, "Run on %s, first seed %d.\n", f.StartedAt.UTC().Format(time.DateOnly), f.FirstSeed)
+	fmt.Fprintf(b, "Run on %s, first seed %d.\n\n", f.StartedAt.UTC().Format(time.DateOnly), f.FirstSeed)
+}
+
+func writeSteps(b *strings.Builder, r Results) {
+	b.WriteString("## Agent steps\n\n")
+	s := r.Steps
+	if s == nil {
+		writeMissing(b, r.Problems, "steps")
+		return
+	}
+	fmt.Fprintf(b, "An agent sends a protected request and a step with the same call in turn, each after the answer to the one before, "+
+		"%d of both per round. The service is on the node of the agent. Each value is the median over %d rounds.\n\n",
+		s.PerRound, rounds(&Latency{Rows: s.Rows}))
+	var rows [][]string
+	for _, row := range s.Rows {
+		added50, added99 := "", ""
+		if row.ID == rowStep {
+			d50, ok50 := s.added(p50)
+			d99, ok99 := s.added(p99)
+			if ok50 && ok99 {
+				added50, added99 = ms(d50), ms(d99)
+			}
+		}
+		rows = append(rows, []string{row.Name, ms(row.median(p50)), ms(row.median(p99)), added50, added99, failedRequests(row.Rounds...)})
+	}
+	table(b, []string{"Request", "p50", "p99", "Added p50", "Added p99", "Failed"}, rows)
+	writeMeta(b, s.Meta)
+}
+
+func writeTakeover(b *strings.Builder, r Results) {
+	b.WriteString("## Takeover of agent tasks\n\n")
+	if r.Takeover == nil {
+		writeMissing(b, r.Problems, "takeover")
+		return
+	}
+	b.WriteString("The node that runs a task and the agent on it are killed between two steps. " +
+		"The time ends when another copy of the agent starts the next step.\n\n")
+	var rows [][]string
+	for i, t := range r.Takeover.Trials {
+		rows = append(rows, []string{fmt.Sprint(i + 1), t.Role, seconds(t.Seconds)})
+	}
+	table(b, []string{"Trial", "Killed node", "Next step after"}, rows)
+	writeMeta(b, r.Takeover.Meta)
+}
+
+func writeTaskFaults(b *strings.Builder, r Results) {
+	b.WriteString("## Fault runs for agent tasks\n\n")
+	f := r.TaskFaults
+	if f == nil || f.Runs == 0 {
+		writeMissing(b, r.Problems, "task faults")
+		return
+	}
+	fmt.Fprintf(b, "Each run starts three nodes with an agent on each and several tasks. For %s, agents, nodes and the leader are killed "+
+		"and cut off, and the tool loses answers and crashes. Then everything is repaired, and each task must end or wait for a person. "+
+		"Side effects are counted outside of the tool.\n\n", seconds(f.LoadSeconds))
+	rows := [][]string{
+		{"Runs passed", fmt.Sprintf("%d of %d", f.Passed, f.Runs)},
+		{"Tasks", fmt.Sprint(f.Tasks)},
+		{"Finished steps", fmt.Sprint(f.Steps)},
+		{"Executions", fmt.Sprint(f.Executions)},
+		{"Repeated side effects", fmt.Sprint(f.Duplicates)},
+		{"Repeats of calls marked as repeatable", fmt.Sprint(f.Repeats)},
+		{"Takeovers and other new turns", fmt.Sprint(f.Takeovers)},
+	}
+	if len(f.FailedSeeds) > 0 {
+		rows = append(rows, []string{"Failed seeds", strings.Trim(fmt.Sprint(f.FailedSeeds), "[]")})
+	}
+	table(b, []string{"Fault runs", ""}, rows)
+	table(b, []string{"Task at the end", "Times"}, counts(f.States))
+	table(b, []string{"Fault", "Times"}, counts(f.Faults))
+	fmt.Fprintf(b, "Run on %s, first seed %d.\n\n", f.StartedAt.UTC().Format(time.DateOnly), f.FirstSeed)
 }
 
 func counts(m map[string]int) [][]string {
