@@ -21,13 +21,16 @@ import (
 
 // Results is the content of results.json. A nil part has not been measured.
 type Results struct {
-	Machine      Machine        `json:"machine"`
-	Latency      *Latency       `json:"latency,omitempty"`
-	Throughput   *Throughput    `json:"throughput,omitempty"`
-	Recovery     *Recovery      `json:"recovery,omitempty"`
-	ServiceScale *Scale         `json:"service_scale,omitempty"`
-	NodeScale    *Scale         `json:"node_scale,omitempty"`
-	Faults       *fault.Summary `json:"faults,omitempty"`
+	Machine      Machine            `json:"machine"`
+	Latency      *Latency           `json:"latency,omitempty"`
+	Throughput   *Throughput        `json:"throughput,omitempty"`
+	Recovery     *Recovery          `json:"recovery,omitempty"`
+	ServiceScale *Scale             `json:"service_scale,omitempty"`
+	NodeScale    *Scale             `json:"node_scale,omitempty"`
+	Faults       *fault.Summary     `json:"faults,omitempty"`
+	Steps        *Steps             `json:"steps,omitempty"`
+	Takeover     *Takeover          `json:"takeover,omitempty"`
+	TaskFaults   *fault.TaskSummary `json:"task_faults,omitempty"`
 	// Problems says why a part is missing, by phase.
 	Problems map[string]string `json:"problems,omitempty"`
 }
@@ -147,6 +150,52 @@ type Trial struct {
 	Seconds float64 `json:"recovery_seconds"`
 	Failed  int     `json:"failed_requests"`
 	Total   int     `json:"requests"`
+}
+
+// Steps compares the steps of an agent task with protected requests. One client
+// sends both in turn, each after the answer to the one before.
+type Steps struct {
+	Meta
+	PerRound int `json:"requests_per_round"`
+	// Rows use the IDs of the latency rows, and rowStep.
+	Rows []LatencyRow `json:"rows"`
+}
+
+const rowStep = "agent-step"
+
+// added returns the median over the rounds of one value of a step, minus that
+// of a protected request.
+func (s *Steps) added(value func(Load) float64) (float64, bool) {
+	if s == nil {
+		return 0, false
+	}
+	rows := &Latency{Rows: s.Rows}
+	step, ok := rows.row(rowStep)
+	protected, okProtected := rows.row(rowProtected)
+	return step.median(value) - protected.median(value), ok && okProtected
+}
+
+// Takeover is measured by killing the machine of an agent between two steps.
+type Takeover struct {
+	Meta
+	Trials []TakeoverTrial `json:"trials"`
+}
+
+// TakeoverTrial is one killed machine.
+type TakeoverTrial struct {
+	Role    string  `json:"role"` // of the killed node in Raft
+	Seconds float64 `json:"seconds"`
+}
+
+func (t *Takeover) worst() (float64, bool) {
+	if t == nil || len(t.Trials) == 0 {
+		return 0, false
+	}
+	worst := 0.0
+	for _, trial := range t.Trials {
+		worst = max(worst, trial.Seconds)
+	}
+	return worst, true
 }
 
 // Scale is latency and memory for growing numbers of services or nodes.

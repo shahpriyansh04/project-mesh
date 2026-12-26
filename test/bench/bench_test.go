@@ -34,8 +34,14 @@ func sampleResults() Results {
 		Recovery: &Recovery{Meta: meta, Rate: 100, Trials: []Trial{
 			{Load: "unprotected GET", Total: 1500}, {Load: "protected POST", Seconds: 6.25, Failed: 90, Total: 1500},
 		}},
-		Faults:   &fault.Summary{Runs: 100, Passed: 100, Linearizable: 100, Faults: map[string]int{"kill leader": 12}},
-		Problems: map[string]string{"services": "services: k6 crashed\nlong output"},
+		Faults: &fault.Summary{Runs: 100, Passed: 100, Linearizable: 100, Faults: map[string]int{"kill leader": 12}},
+		Steps: &Steps{Meta: meta, PerRound: 500, Rows: []LatencyRow{
+			{ID: rowProtected, Name: "Protected request", Rounds: rounds(2, 4)},
+			{ID: rowStep, Name: "Step", Rounds: rounds(5, 9)},
+		}},
+		Takeover:   &Takeover{Meta: meta, Trials: []TakeoverTrial{{Role: "leader", Seconds: 8.5}, {Role: "follower", Seconds: 7}}},
+		TaskFaults: &fault.TaskSummary{Runs: 20, Passed: 20, Tasks: 160, States: map[string]int{"waiting_outcome": 3}},
+		Problems:   map[string]string{"services": "services: k6 crashed\nlong output"},
 	}
 }
 
@@ -56,6 +62,12 @@ func TestReport(t *testing.T) {
 		"## Scale: nodes\n\nNot measured.\n\n",
 		"| kill leader | 12 |",
 		"commit abc1234",
+		"| Takeover after an agent’s machine dies | under 10 s | 8.5 s (worst trial) | met |",
+		"| Repeated side effects of agent steps | 0 in 100 fault runs | 0 in 20 fault runs | met so far, fewer runs than the target |",
+		"| Added p99 latency per step | report it | 5.00 ms over a protected request |",
+		"| Step | 5.00 ms | 9.00 ms | 3.00 ms | 5.00 ms | 0 of 300 |",
+		"| 2 | follower | 7 s |",
+		"| waiting outcome | 3 |",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the report misses %q", want)
@@ -69,11 +81,11 @@ func TestReport(t *testing.T) {
 // Without measurements the report must not contain a number that looks like one.
 func TestReportWithoutMeasurements(t *testing.T) {
 	got := report(Results{})
-	if n := strings.Count(got, "| not measured |"); n != 4 {
-		t.Errorf("%d targets are shown as not measured, want 4", n)
+	if n := strings.Count(got, "| not measured |"); n != 7 {
+		t.Errorf("%d targets are shown as not measured, want 7", n)
 	}
-	if n := strings.Count(got, "Not measured."); n != 7 {
-		t.Errorf("%d sections are shown as not measured, want 7", n)
+	if n := strings.Count(got, "Not measured."); n != 10 {
+		t.Errorf("%d sections are shown as not measured, want 10", n)
 	}
 	if strings.Contains(got, "0.00 ms") || strings.Contains(got, "| met") {
 		t.Errorf("the report invents results:\n%s", got)
@@ -172,5 +184,20 @@ func TestParseFlags(t *testing.T) {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("%v must be refused", args)
 		}
+	}
+}
+
+func TestSamples(t *testing.T) {
+	var s samples
+	for i := range 101 {
+		s.times = append(s.times, time.Duration(101-i)*time.Millisecond)
+	}
+	s.measure(func() bool { return false })
+	s.times = s.times[:101] // the last one only counts as failed
+	if got := s.load(); got.Requests != 101 || got.Failed != 1 || got.P50 != 51 || got.P99 != 100 || got.Max != 101 || got.Mean != 51 {
+		t.Errorf("got %+v", got)
+	}
+	if got := (&samples{}).load(); got != (Load{}) {
+		t.Errorf("without samples: %+v", got)
 	}
 }

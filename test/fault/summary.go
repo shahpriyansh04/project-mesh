@@ -1,5 +1,5 @@
 // Package fault runs a cluster under randomized faults and checks that no keyed
-// request runs twice. The runs need real node processes, so they are behind a
+// request and no step of an agent task runs twice. The runs need real node processes, so they are behind a
 // build tag:
 //
 //	FAULT_RUNS=100 go test -tags e2e -timeout 60m ./test/fault
@@ -10,6 +10,10 @@
 //	FAULT_SEED     seed of the first run; the others count up from it
 //	FAULT_SECONDS  length of the load in each run (default 8)
 //	FAULT_SUMMARY  file that receives a JSON summary, relative to the module root
+//
+// The runs for agent tasks are separate and take the same settings with a
+// prefix: TASK_FAULT_RUNS, TASK_FAULT_SEED, TASK_FAULT_SECONDS (default 12) and
+// TASK_FAULT_SUMMARY. Set the number of runs to 0 to leave out either kind.
 //
 // A seed fixes the plan of clients and faults. The interleaving still varies,
 // so a failing seed may need several tries to fail again.
@@ -44,24 +48,28 @@ type Summary struct {
 }
 
 // Write encodes the summary as JSON.
-func (s Summary) Write(w io.Writer) error {
+func (s Summary) Write(w io.Writer) error { return write(w, s) }
+
+func write(w io.Writer, summary any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(s); err != nil {
+	if err := enc.Encode(summary); err != nil {
 		return fmt.Errorf("write fault summary: %w", err)
 	}
 	return nil
 }
 
 // ReadSummary loads a summary written by Write.
-func ReadSummary(path string) (Summary, error) {
+func ReadSummary(path string) (Summary, error) { return read[Summary](path) }
+
+func read[T any](path string) (T, error) {
+	var s, none T
 	raw, err := os.ReadFile(path) //nolint:gosec // the developer names the file
 	if err != nil {
-		return Summary{}, fmt.Errorf("read fault summary: %w", err)
+		return none, fmt.Errorf("read fault summary: %w", err)
 	}
-	var s Summary
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return Summary{}, fmt.Errorf("decode fault summary %s: %w", path, err)
+		return none, fmt.Errorf("decode fault summary %s: %w", path, err)
 	}
 	return s, nil
 }

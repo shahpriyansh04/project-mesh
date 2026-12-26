@@ -45,7 +45,7 @@ type ResolverOptions struct {
 	Dispatcher core.Dispatcher
 	Config     config.Idempotency
 	Hooks      config.Hooks
-	// RequestTimeout is the Protector's; all nodes should use the same.
+	// RequestTimeout applies to records that do not state their time limit.
 	RequestTimeout time.Duration
 	Events         *events.Bus
 	Logger         *slog.Logger
@@ -364,10 +364,17 @@ func (s *session) orphaned(rec core.Record, t *task, members map[core.NodeID]cor
 	switch {
 	case gone != "" && now.Sub(t.goneSince) >= orphanGrace:
 		return gone
-	case now.Sub(first) > 2*s.r.opts.RequestTimeout+30*time.Second:
+	case now.Sub(first) > 2*s.r.timeLimit(rec)+30*time.Second:
 		return reasonTooOld
 	}
 	return ""
+}
+
+func (r *Resolver) timeLimit(rec core.Record) time.Duration {
+	if rec.TimeoutMS > 0 {
+		return time.Duration(rec.TimeoutMS) * time.Millisecond
+	}
+	return r.opts.RequestTimeout
 }
 
 func (r *Resolver) mark(ctx context.Context, rec core.Record, reason string) bool {
@@ -407,7 +414,7 @@ func (s *session) purge(ctx context.Context, now time.Time) {
 }
 
 // advance makes one step with an unknown record: one hook call and the state
-// change that follows from it. It returns false to be called again later.
+// change that follows from it, or a retry allowed without a hook. It returns false to be called again later.
 func (s *session) advance(ctx context.Context, rec core.Record, failures int) bool {
 	r := s.r
 	if !r.leads(s.term) {
@@ -417,6 +424,11 @@ func (s *session) advance(ctx context.Context, rec core.Record, failures int) bo
 	rule := r.opts.Store.MatchRule(rec.Key.Method, "/"+rec.Key.Service+rec.Key.Path)
 	if rule == nil {
 		rule = &core.Rule{}
+	}
+	if rule.Repeatable {
+		return s.persist(ctx, rec, "the endpoint is repeatable, a retry is allowed", func(ctx context.Context) error {
+			return r.opts.Client.ResolveNotDone(ctx, rec.Key, rec.AttemptID)
+		})
 	}
 	if rec.HookPhase == core.HookNotify {
 		if rule.Notify != nil {
