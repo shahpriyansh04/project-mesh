@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
@@ -201,6 +202,12 @@ type setHookPhase struct {
 	Now       time.Time      `json:"now"`
 }
 
+// phaseAfter reports whether a comes after b in the order of the hook phases.
+func phaseAfter(a, b core.HookPhase) bool {
+	order := []core.HookPhase{core.HookPending, core.HookNotify, core.HookFinished}
+	return slices.Index(order, a) > slices.Index(order, b)
+}
+
 func (setHookPhase) op() string { return "set_hook_phase" }
 
 func (c setHookPhase) apply(d *data) (any, error) {
@@ -210,6 +217,9 @@ func (c setHookPhase) apply(d *data) (any, error) {
 	}
 	if r.State != core.RecordUnknown || r.RetryAllowed {
 		return nil, fmt.Errorf("%w: the outcome is already settled", core.ErrConflict)
+	}
+	if !phaseAfter(c.Phase, r.HookPhase) {
+		return nil, nil // a delayed duplicate must not make a hook run again
 	}
 	r.HookPhase, r.UpdatedAt = c.Phase, c.Now
 	d.putRecord(r)
