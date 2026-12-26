@@ -38,7 +38,7 @@ export function RulesView() {
         </>
       ),
     },
-    { title: "Idempotency key", render: (r) => r.idempotency_key },
+    { title: "Idempotency key", className: "broad", render: (r) => r.idempotency_key },
     { title: "Check hook", className: "mono wide", render: (r) => <HookCell hook={r.check} /> },
     { title: "Notify hook", className: "mono wide", render: (r) => <HookCell hook={r.notify} /> },
     {
