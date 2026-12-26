@@ -70,14 +70,14 @@ func (r *Raft) confirmedRound(id core.NodeID) bool {
 
 func (r *Raft) finishReads() {
 	for _, ch := range r.reads.active {
-		ch <- readResult{index: r.reads.index}
+		answer(r, ch, readResult{index: r.reads.index})
 	}
 	r.reads.active = nil
 }
 
 func (r *Raft) failReads() {
 	for _, ch := range append(r.reads.active, r.reads.waiting...) {
-		ch <- readResult{err: core.ErrNotLeader}
+		answer(r, ch, readResult{err: core.ErrNotLeader})
 	}
 	r.reads.active, r.reads.waiting = nil, nil
 }

@@ -22,7 +22,9 @@
 // flushes. The flush gives group commit: all commands proposed during a turn
 // go to the followers in one message and to the disk in one transaction. The
 // loop also publishes a copy of its state (view.go) for Status and for callers
-// that wait for a leader or for an applied index.
+// that wait for a leader or for an applied index. Replies to callers are queued
+// during the turn and sent after that (Raft.settle), so Status reflects the
+// effect of a call as soon as the call returns.
 //
 // # Files
 //
