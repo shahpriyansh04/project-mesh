@@ -172,7 +172,10 @@ func (m *Manager) endTurn(ctx, over context.Context, t state.TaskStatus, end sta
 // callAgent runs the agent for one turn. An error explains an incomplete end.
 func (m *Manager) callAgent(ctx context.Context, sc core.ServiceCopy, t state.TaskStatus, base string) (state.TurnEnd, error) {
 	incomplete := state.TurnEnd{Outcome: state.TurnIncomplete}
-	body, err := json.Marshal(struct {
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false) // the escapes make an input up to six times as large
+	err := enc.Encode(struct {
 		TaskID   string          `json:"task_id"`
 		Turn     uint64          `json:"turn"`
 		Input    json.RawMessage `json:"input"`
@@ -182,7 +185,7 @@ func (m *Manager) callAgent(ctx context.Context, sc core.ServiceCopy, t state.Ta
 	if err != nil {
 		return incomplete, fmt.Errorf("encode run request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+sc.HostPort()+"/run", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+sc.HostPort()+"/run", &body)
 	if err != nil {
 		return incomplete, fmt.Errorf("build run request: %w", err)
 	}
