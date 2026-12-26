@@ -280,6 +280,11 @@ func DelayLinks(ctx context.Context, left, right []*Node, delay time.Duration) e
 	return onLinks(ctx, left, right, fault.Rule{DelayMS: int(delay.Milliseconds())})
 }
 
+// LossyLinks drops a share of the messages between left and right.
+func LossyLinks(ctx context.Context, left, right []*Node, rate float64) error {
+	return onLinks(ctx, left, right, fault.Rule{DropRate: rate})
+}
+
 func onLinks(ctx context.Context, left, right []*Node, r fault.Rule) error {
 	var errs []error
 	for _, a := range left {

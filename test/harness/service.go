@@ -154,6 +154,13 @@ func (s *Service) Crash() {
 	}
 }
 
+// Running reports whether the copy accepts connections.
+func (s *Service) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.server != nil
+}
+
 // URL returns the direct address of the copy.
 func (s *Service) URL() string { return "http://" + loopback(s.Port) }
 
@@ -333,8 +340,7 @@ func (s *Service) serveRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	e, ok := arrival.Act(status)
 	if !ok { // the status hook promised that this attempt cannot complete
-		http.Error(w, "fenced", http.StatusConflict)
-		return
+		panic(http.ErrAbortHandler)
 	}
 	if !sleep(crashed, b.After) {
 		panic(http.ErrAbortHandler)
