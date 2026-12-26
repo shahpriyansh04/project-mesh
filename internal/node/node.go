@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,12 +36,13 @@ import (
 var ErrRemoved = errors.New("this node was removed from the cluster; use an empty data_dir to join again as a new node")
 
 const (
-	drainTimeout   = 10 * time.Second // for running requests at shutdown
-	saveTimeout    = 5 * time.Second  // for unsaved idempotency outcomes at shutdown
-	configPoll     = 2 * time.Second
-	removalPoll    = 2 * time.Second
-	registerRetry  = 500 * time.Millisecond
-	clusterTimeout = 5 * time.Second
+	drainTimeout     = 10 * time.Second // for running requests at shutdown
+	dashboardTimeout = 3 * time.Second
+	saveTimeout      = 5 * time.Second // for unsaved idempotency outcomes at shutdown
+	configPoll       = 2 * time.Second
+	removalPoll      = 2 * time.Second
+	registerRetry    = 500 * time.Millisecond
+	clusterTimeout   = 5 * time.Second
 )
 
 // Node is one running mesh node. Create it with New and run it once.
@@ -47,6 +50,8 @@ type Node struct {
 	cfg  config.Config
 	self core.Node
 	log  *slog.Logger
+	// seeds are the nodes named in the reply to this node's join.
+	seeds []identity.Peer
 
 	store      *state.Store
 	client     *state.Client
@@ -76,7 +81,7 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, self: self, log: log, store: state.NewStore()}
+	n := &Node{cfg: cfg, self: self, log: log, seeds: id.Seeds, store: state.NewStore()}
 	bus := events.NewBus(events.DefaultOptions())
 	faults := fault.NewSwitch()
 	session := rand.Text()
@@ -170,9 +175,36 @@ func (n *Node) newControl(path, version string, bus *events.Bus, faults *fault.S
 	return nil
 }
 
+// peerAddr finds the address of a node. After a restart the state is empty until
+// a leader is found, and finding one needs addresses: those in the Raft
+// configuration, which is read from disk, serve until then.
 func (n *Node) peerAddr(id core.NodeID) (string, bool) {
-	peer, ok := n.store.Node(id)
-	return peer.PeerAddr, ok
+	if peer, ok := n.store.Node(id); ok {
+		return peer.PeerAddr, true
+	}
+	for _, s := range n.raft.Status().Servers {
+		if s.ID == id && s.Addr != "" {
+			return s.Addr, true
+		}
+	}
+	return "", false
+}
+
+// otherNodes lists every node this one has heard of, from the same sources as
+// peerAddr and from the reply to its join.
+func (n *Node) otherNodes() []core.NodeID {
+	ids := map[core.NodeID]struct{}{}
+	for _, peer := range n.store.Nodes() {
+		ids[peer.ID] = struct{}{}
+	}
+	for _, s := range n.raft.Status().Servers {
+		ids[s.ID] = struct{}{}
+	}
+	for _, peer := range n.seeds {
+		ids[peer.ID] = struct{}{}
+	}
+	delete(ids, n.self.ID)
+	return slices.Sorted(maps.Keys(ids))
 }
 
 // gossipSeeds lists the gossip addresses of the other nodes. Until the local
@@ -230,15 +262,26 @@ func (n *Node) Run(ctx context.Context) error {
 		})
 	}
 	start("peer server", func() error { return n.server.Serve(listeners[0]) })
-	if err := n.raft.Start(); err != nil {
-		stop(fmt.Errorf("start raft: %w", err))
+	err = n.raft.Start()
+	if err == nil {
+		err = n.gossip.Start(ctx)
 	}
-	if err := n.gossip.Start(ctx); err != nil {
-		stop(fmt.Errorf("start gossip: %w", err))
+	if err != nil {
+		stop(nil)
+		for _, l := range listeners[1:] {
+			_ = l.Close() // never served
+		}
+		err = errors.Join(fmt.Errorf("start node: %w", err), n.closeCore())
+		wg.Wait()
+		return err
 	}
 	start("proxy", func() error { return n.ingress.Serve(listeners[1]) })
 	start("control API", func() error { return n.dashboard.Serve(listeners[2]) })
-	start("health checks", func() error { return n.checker.Run(ctx) })
+	checksDone := make(chan struct{})
+	start("health checks", func() error {
+		defer close(checksDone)
+		return n.checker.Run(ctx)
+	})
 	start("cluster manager", func() error { return n.cluster.Run(ctx) })
 	start("failure hooks", func() error { return n.resolver.Run(ctx) })
 	start("registration", func() error { return n.register(ctx) })
@@ -249,6 +292,7 @@ func (n *Node) Run(ctx context.Context) error {
 
 	<-ctx.Done()
 	n.log.Info("node is stopping")
+	<-checksDone       // no check may announce a copy as healthy again
 	err = n.shutdown() //nolint:contextcheck // ctx has ended; stopping has its own time limits
 	wg.Wait()
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
@@ -329,11 +373,8 @@ func (n *Node) watchRemoval(ctx context.Context) error {
 func (n *Node) refusedByPeers(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	for _, peer := range n.store.Nodes() {
-		if peer.ID == n.self.ID {
-			continue
-		}
-		conn, err := n.pool.Conn(peer.ID)
+	for _, id := range n.otherNodes() {
+		conn, err := n.pool.Conn(id)
 		if err != nil {
 			continue
 		}
@@ -370,16 +411,24 @@ func (n *Node) watchPeers(ctx context.Context) error {
 // shutdown stops in the order that lets running requests finish: first the
 // ways in, then the saving of outcomes, then the cluster connections.
 func (n *Node) shutdown() error {
+	// The others stop sending requests here before gossip calls this node gone,
+	// which would cut the requests that are still running.
+	for _, c := range n.sync.ownCopies() {
+		n.gossip.PublishHealth(c.ID, false)
+	}
 	var errs []error
-	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
-	defer cancel()
 	if err := n.control.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close live feeds: %w", err))
 	}
-	for _, srv := range []*http.Server{n.dashboard, n.ingress} {
-		if err := srv.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("stop HTTP server: %w", err), srv.Close())
-		}
+	// Each server has its own time limit, so that a slow call to the dashboard
+	// takes nothing from the running requests.
+	stopped := make(chan error, 2)
+	go func() { stopped <- stopServer(n.dashboard, dashboardTimeout) }()
+	go func() { stopped <- stopServer(n.ingress, drainTimeout) }()
+	forwardedUntil := time.Now().Add(drainTimeout)
+	errs = append(errs, <-stopped, <-stopped)
+	for n.dispatcher.InFlight() > 0 && time.Now().Before(forwardedUntil) {
+		time.Sleep(20 * time.Millisecond)
 	}
 	saveCtx, cancelSave := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancelSave()
@@ -397,6 +446,15 @@ func (n *Node) shutdown() error {
 		n.log.Debug("leaving was not announced", "error", err) // the others notice anyway
 	}
 	return errors.Join(append(errs, n.closeCore())...)
+}
+
+func stopServer(srv *http.Server, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		return errors.Join(fmt.Errorf("stop HTTP server: %w", err), srv.Close())
+	}
+	return nil
 }
 
 func (n *Node) closeCore() error {

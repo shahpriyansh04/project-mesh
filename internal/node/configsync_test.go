@@ -130,7 +130,7 @@ func TestSyncAfterCrashDoesNotRestoreDeletedRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.writeMark(syncMark{sectionHashes: before.sectionHashes, Writing: &after.sectionHashes}); err != nil {
+	if err := s.writeMark(syncMark{Agreed: before.Agreed, Writing: &after.Agreed}); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.DeleteRule(t.Context(), "POST /x"); err != nil {
@@ -138,5 +138,44 @@ func TestSyncAfterCrashDoesNotRestoreDeletedRule(t *testing.T) {
 	}
 	if cfg := s.mustSync(t); len(s.store.Rules()) != 0 || len(cfg.Rules) != 0 {
 		t.Errorf("the deleted rule came back: %v, file %v", s.store.Rules(), cfg.Rules)
+	}
+}
+
+// A rule whose hook this node does not allow must neither block the services
+// nor be deleted when somebody later edits this node's file.
+func TestSyncWithRuleThisNodeRefuses(t *testing.T) {
+	s, client := newSync(t, syncYAML)
+	s.mustSync(t)
+	foreign := core.Rule{
+		Method: "POST", Path: "/pay", IdempotencyKey: core.KeyRequired,
+		Notify: &core.Hook{Method: "POST", Target: "http://pager.example/x"},
+	}
+	if err := client.PutRule(t.Context(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteCopy(t.Context(), s.store.Copies()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.syncOnce(t.Context()); err == nil {
+		t.Error("the refused rule was not reported")
+	}
+	cfg, err := config.Load(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Services) != 0 || len(cfg.Rules) != 1 {
+		t.Fatalf("services were not synchronized: %+v", cfg)
+	}
+	edited := "node: {name: a}\nrules: {POST /new: {}}\n" // replaces POST /users
+	if err := os.WriteFile(s.path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.syncOnce(t.Context()) // still reports the refused rule
+	var ids []string
+	for _, r := range s.store.Rules() {
+		ids = append(ids, r.ID())
+	}
+	if want := "POST /new,POST /pay"; strings.Join(ids, ",") != want {
+		t.Errorf("rules = %v, want %s", ids, want)
 	}
 }
