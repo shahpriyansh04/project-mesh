@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -78,14 +79,14 @@ func TestFaultRuns(t *testing.T) {
 	t.Logf("%d of %d runs passed: %d operations on %d keys, %d executions, %d duplicates, answers %v, faults %v",
 		total.Passed, total.Runs, total.Operations, total.Keys, total.Executions, total.Duplicates, total.Answers, total.Faults)
 	if path := os.Getenv("FAULT_SUMMARY"); path != "" {
-		if err := writeSummary(path, total.Summary); err != nil {
+		if err := writeSummary(path, total.Write); err != nil {
 			t.Error(err)
 		}
 	}
 }
 
-// writeSummary stores s at path, which is relative to the module root.
-func writeSummary(path string, s Summary) error {
+// writeSummary stores a summary at path, which is relative to the module root.
+func writeSummary(path string, write func(io.Writer) error) error {
 	if !filepath.IsAbs(path) {
 		root, err := harness.ModuleRoot()
 		if err != nil {
@@ -100,7 +101,7 @@ func writeSummary(path string, s Summary) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.Write(file), file.Close())
+	return errors.Join(write(file), file.Close())
 }
 
 type totals struct {
@@ -168,8 +169,8 @@ func (r *run) execute(load time.Duration) {
 	var supervisor, workers sync.WaitGroup
 	defer supervisor.Wait()
 	defer stopSupervisor()
-	supervisor.Go(func() { r.supervise(watched) })
-	workers.Go(func() { r.nemesis(ctx) })
+	supervisor.Go(func() { r.supervise(watched, r.services) })
+	workers.Go(func() { r.nemesis(ctx, actions) })
 	for id := range clients {
 		workers.Go(func() { r.client(ctx, id) })
 	}

@@ -26,3 +26,18 @@ func TestSummaryRoundTrip(t *testing.T) {
 		t.Error("a missing file must be an error")
 	}
 }
+
+func TestTaskSummaryRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "summary.json")
+	want := TaskSummary{Runs: 3, Tasks: 18, Repeats: 2, States: map[string]int{"completed": 18}}
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(want.Write(file), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadTaskSummary(path); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+}
