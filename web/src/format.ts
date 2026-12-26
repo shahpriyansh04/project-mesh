@@ -68,12 +68,12 @@ export interface CopyState {
 /** Why a copy does or does not receive traffic. */
 export function copyState(copy: Copy, node: MeshNode | undefined): CopyState {
   if (copy.routable) {
-    return node?.liveness === "suspected" ? { tone: "warn", text: "last resort" } : { tone: "ok", text: "routable" };
+    return node?.liveness === "suspected" ? { tone: "warn", text: "answering, last resort" } : { tone: "ok", text: "answering" };
   }
-  if (node?.liveness === "dead") return { tone: "bad", text: "node dead" };
-  if (node?.draining) return { tone: "warn", text: "draining" };
-  if (!copy.healthy) return { tone: "bad", text: "unhealthy" };
-  return { tone: "warn", text: node?.liveness === "suspected" ? "node suspected" : "not routable" };
+  if (node?.liveness === "dead") return { tone: "bad", text: "down" };
+  if (node?.draining) return { tone: "warn", text: "leaving" };
+  if (!copy.healthy) return { tone: "bad", text: "failing its health check" };
+  return { tone: "warn", text: node?.liveness === "suspected" ? "slow to answer" : "not in use yet" };
 }
 
 /** Case-insensitive search: every word has to occur somewhere. */
@@ -81,3 +81,6 @@ export function matches(search: string, ...fields: string[]): boolean {
   const text = fields.join(" ").toLowerCase();
   return search.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
+
+/** node-2 comes before node-10. */
+export const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, undefined, { numeric: true });

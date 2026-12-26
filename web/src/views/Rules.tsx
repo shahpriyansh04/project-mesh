@@ -60,7 +60,7 @@ export function RulesView() {
   return (
     <>
       <div className="title">
-        <h1>Rules</h1>
+        <h1>Rules for repeated requests</h1>
         <button type="button" className="primary" onClick={() => setOpen({ kind: "edit", rule: null })}>
           Add rule
         </button>

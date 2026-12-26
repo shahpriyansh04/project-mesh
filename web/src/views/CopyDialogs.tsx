@@ -1,118 +1,14 @@
 import { useState, type SubmitEvent } from "react";
-import { api, type Copy, type MeshNode, type Service } from "../api.ts";
-import { copyState, matches, plural, routableCount } from "../format.ts";
+import { api, type Copy } from "../api.ts";
 import { useAction } from "../hooks.ts";
 import { useMesh } from "../mesh.ts";
 import { Dialog } from "../ui/Dialog.tsx";
-import { SearchField, SelectField, usePage } from "../ui/List.tsx";
+import { SelectField } from "../ui/List.tsx";
 import { Mark } from "../ui/Mark.tsx";
 import { useNotice } from "../ui/Notice.tsx";
-import { Empty, Failure } from "../ui/States.tsx";
+import { Failure } from "../ui/States.tsx";
 
-const pageSize = 20;
-const shows = [
-  ["all", "All services"],
-  ["trouble", "With problems"],
-] as const;
-
-export function ServicesView() {
-  const { services, nodes } = useMesh();
-  const [search, setSearch] = useState("");
-  const [show, setShow] = useState<"all" | "trouble">("all");
-  const [adding, setAdding] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<Copy | null>(null);
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
-
-  const found = services.filter(
-    (s) =>
-      (show === "all" || routableCount(s) < s.copies.length) &&
-      matches(search, s.name, ...s.copies.flatMap((c) => [c.node_name, `${c.address}:${c.port}`])),
-  );
-  const { rows, pager } = usePage(found, pageSize);
-
-  return (
-    <>
-      <div className="title">
-        <h1>Services</h1>
-        <button type="button" className="primary" onClick={() => setAdding("")}>
-          Add copy
-        </button>
-      </div>
-      <div className="tools">
-        <SearchField label="Search services, nodes, ports" value={search} onChange={setSearch} />
-        <SelectField label="Show" value={show} options={shows} onChange={setShow} />
-        <p className="soft">
-          {plural(found.length, "service")}, {plural(found.flatMap((s) => s.copies).length, "copy", "copies")}
-        </p>
-      </div>
-      {services.length === 0 && (
-        <Empty title="No services yet.">
-          <p>Start a service, then add its address here or list it under services in the node&rsquo;s config file.</p>
-        </Empty>
-      )}
-      {services.length > 0 && found.length === 0 && <Empty title="No service matches the filters." />}
-      <ul className="services">
-        {rows.map((service) => (
-          <ServiceRow
-            key={service.name}
-            service={service}
-            nodeById={nodeById}
-            onAdd={() => setAdding(service.name)}
-            onRemove={setRemoving}
-          />
-        ))}
-      </ul>
-      {pager}
-      {adding !== null && <AddCopy service={adding} onClose={() => setAdding(null)} />}
-      {removing && <RemoveCopy copy={removing} onClose={() => setRemoving(null)} />}
-    </>
-  );
-}
-
-interface ServiceRowProps {
-  service: Service;
-  nodeById: Map<string, MeshNode>;
-  onAdd: () => void;
-  onRemove: (copy: Copy) => void;
-}
-
-function ServiceRow({ service, nodeById, onAdd, onRemove }: ServiceRowProps) {
-  const routable = routableCount(service);
-  const total = service.copies.length;
-  return (
-    <li>
-      <div>
-        <h2>{service.name}</h2>
-        <Mark tone={routable === 0 ? "bad" : routable < total ? "warn" : "ok"}>
-          {routable === 0 ? "no copy takes traffic" : `${routable} of ${total} routable`}
-        </Mark>
-        <button type="button" className="quiet" onClick={onAdd}>
-          Add copy <span className="hidden">of {service.name}</span>
-        </button>
-      </div>
-      <ul aria-label={`Copies of ${service.name}`}>
-        {service.copies.map((copy) => {
-          const state = copyState(copy, nodeById.get(copy.node_id));
-          return (
-            <li key={copy.id}>
-              <span>{copy.node_name || copy.node_id}</span>
-              <span className="mono">
-                {copy.address}:{copy.port}
-                <span className="soft">{copy.health_path}</span>
-              </span>
-              <Mark tone={state.tone}>{state.text}</Mark>
-              <button type="button" className="quiet" onClick={() => onRemove(copy)}>
-                Remove <span className="hidden">{copy.id}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </li>
-  );
-}
-
-function AddCopy({ service, onClose }: { service: string; onClose: () => void }) {
+export function AddCopy({ service, onClose }: { service: string; onClose: () => void }) {
   const { nodes, status, services } = useMesh();
   const notify = useNotice();
   const { busy, error, run } = useAction();
@@ -157,14 +53,14 @@ function AddCopy({ service, onClose }: { service: string; onClose: () => void })
           </datalist>
         </div>
         <SelectField
-          label="Runs on node"
+          label="Runs on"
           value={form.node_id}
-          options={nodes.map((n) => [n.id, n.liveness === "alive" ? n.name : `${n.name} (${n.liveness})`] as const)}
+          options={nodes.map((n) => [n.id, n.liveness === "alive" ? n.name : `${n.name} (${n.liveness === "dead" ? "down" : "slow to answer"})`] as const)}
           onChange={(node_id) => set({ node_id })}
         />
         <div className="pair">
           <div className="field">
-            <label htmlFor="copy-address">Address, as seen from that node</label>
+            <label htmlFor="copy-address">Address, as seen from that machine</label>
             <input id="copy-address" required value={form.address} onChange={(e) => set({ address: e.target.value })} />
           </div>
           <div className="field">
@@ -205,7 +101,7 @@ function AddCopy({ service, onClose }: { service: string; onClose: () => void })
   );
 }
 
-function RemoveCopy({ copy, onClose }: { copy: Copy; onClose: () => void }) {
+export function RemoveCopy({ copy, onClose }: { copy: Copy; onClose: () => void }) {
   const { services } = useMesh();
   const notify = useNotice();
   const { busy, error, run } = useAction();

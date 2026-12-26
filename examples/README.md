@@ -23,6 +23,8 @@ Create the cluster once, then run the node. If more machines will join, use this
 ./mesh run
 ```
 
+Or run `./mesh` alone: it asks for the same details and shows the cluster in the terminal.
+
 Open <http://localhost:8081> for the dashboard. Start each service in a Terminal tab of its own, before or after the node:
 
 ```sh
@@ -59,7 +61,7 @@ curl http://localhost:8080/pay/
 
 Run a single copy of `pay`: each copy knows only its own charges.
 
-**Find the bug in `notes`.** Start a second copy of `notes`, then open **Endpoint check** in the dashboard and check `notes` with `POST /` and `{"text":"milk"}`, followed by `GET /`.
+**Find the bug in `notes`.** Start a second copy of `notes`, then open **Protection**, **Endpoint check** in the dashboard and check `notes` with `POST /` and `{"text":"milk"}`, followed by `GET /`.
 
 ## Settings
 

@@ -5,11 +5,11 @@ const storageKey = "mesh-theme";
 
 function storedTheme(): Theme {
   const value = localStorage.getItem(storageKey);
-  return value === "light" || value === "dark" ? value : "system";
+  return value === "light" || value === "system" ? value : "dark";
 }
 
 function applyTheme(theme: Theme): void {
-  if (theme === "system") delete document.documentElement.dataset.theme;
+  if (theme === "dark") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
 }
 

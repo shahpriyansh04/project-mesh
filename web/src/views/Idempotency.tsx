@@ -60,7 +60,7 @@ export function IdempotencyView() {
   return (
     <>
       <div className="title">
-        <h1>Idempotency</h1>
+        <h1>Requests without a clear outcome</h1>
       </div>
       <Failure error={error} onRetry={() => void reload()} />
       {!data && !error && <Loading what="the records" />}
@@ -68,15 +68,15 @@ export function IdempotencyView() {
         <>
           <dl className="figures large">
             <div>
-              <dt>Unknown outcome</dt>
+              <dt>May or may not have run</dt>
               <dd>{formatCount(data.counts.unknown)}</dd>
             </div>
             <div>
-              <dt>In progress</dt>
+              <dt>Still running</dt>
               <dd>{formatCount(data.counts.in_progress)}</dd>
             </div>
             <div>
-              <dt>Completed, kept for repeats</dt>
+              <dt>Finished, answer kept for repeats</dt>
               <dd>{formatCount(data.counts.completed)}</dd>
             </div>
           </dl>
@@ -85,7 +85,7 @@ export function IdempotencyView() {
             you settle it.
           </p>
           {data.open.length === 0 ? (
-            <Empty title="Nothing is open.">
+            <Empty title="Nothing needs you.">
               <p>Every protected request so far has a saved outcome.</p>
             </Empty>
           ) : (

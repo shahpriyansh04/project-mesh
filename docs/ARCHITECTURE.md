@@ -22,7 +22,8 @@
 | `internal/endpointcheck` | F10 endpoint check | `state` |
 | `internal/control` | Control API, live feed, login, embedded dashboard | all of the above through interfaces it declares |
 | `internal/node` | Wires one node together | all |
-| `cmd/mesh` | Command line | `node`, `config`, `cluster` |
+| `internal/console` | Terminal interface: live view, report, setup questions. Reaches a node only through its control API | `events` |
+| `cmd/mesh` | Command line | `node`, `config`, `console`, `identity`, `cluster` |
 
 ## Request path
 
@@ -109,6 +110,8 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 
 ## Decisions that differ from or add to the PRD
 
+- The command line has a live view and asks for missing values, built with Bubble Tea, Huh and Lip Gloss. It does so only when a person is at a terminal; with flags or a pipe it behaves as a plain command.
+- `internal/console/health.go` and `web/src/health.ts` judge the health of the cluster by the same rules. Change both together.
 - The PRD names both Vite and Next.js. The dashboard uses Vite only: it is a static bundle inside a Go binary, so there is no server for Next.js to run on.
 - F1 to F12 are HTTP/1.1 towards services, and gRPC over HTTP/2 between nodes.
 - The PRD names `httputil.ReverseProxy`. The proxy uses `http.Transport` directly, because duplicate protection needs exact control over retries and over whether anything was sent.

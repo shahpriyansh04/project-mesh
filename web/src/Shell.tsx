@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type MouseEvent } from "react";
-import { api, type Idempotency, type Snapshot } from "./api.ts";
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { api } from "./api.ts";
 import { Feed, useFeed, type FeedState } from "./feed.ts";
-import { formatClock, needsOperator, plural, quorumOf, routableCount } from "./format.ts";
+import { formatClock, needsOperator, plural, quorumOf } from "./format.ts";
+import { assess } from "./health.ts";
 import { useNow, useResource } from "./hooks.ts";
 import { MeshContext } from "./mesh.ts";
-import { navigate, useRoute } from "./router.ts";
+import { useRoute } from "./router.ts";
 import { useTheme, type Theme } from "./theme.ts";
-import { Mark, type Tone } from "./ui/Mark.tsx";
+import { Go } from "./ui/Go.tsx";
+import { Icon, type IconName } from "./ui/Icon.tsx";
+import { Mark } from "./ui/Mark.tsx";
 import { NoticeContext } from "./ui/Notice.tsx";
 import { Loading } from "./ui/States.tsx";
 import { Wordmark } from "./ui/Wordmark.tsx";
@@ -15,10 +18,9 @@ import { EndpointCheckView } from "./views/EndpointCheck.tsx";
 import { EventsView } from "./views/Events.tsx";
 import { FaultsView } from "./views/Faults.tsx";
 import { IdempotencyView } from "./views/Idempotency.tsx";
-import { NodesView } from "./views/Nodes.tsx";
+import { OverviewView } from "./views/Overview.tsx";
 import { RequestsView } from "./views/Requests.tsx";
 import { RulesView } from "./views/Rules.tsx";
-import { ServicesView } from "./views/Services.tsx";
 
 interface Route {
   path: string;
@@ -26,18 +28,42 @@ interface Route {
   view: ComponentType;
 }
 
-const routes: Route[] = [
-  { path: "nodes", title: "Nodes", view: NodesView },
-  { path: "services", title: "Services", view: ServicesView },
-  { path: "requests", title: "Requests", view: RequestsView },
-  { path: "events", title: "Events", view: EventsView },
-  { path: "idempotency", title: "Idempotency", view: IdempotencyView },
-  { path: "rules", title: "Rules", view: RulesView },
-  { path: "check", title: "Endpoint check", view: EndpointCheckView },
-  { path: "config", title: "Config file", view: ConfigView },
+interface Section {
+  title: string;
+  icon: IconName;
+  /** The first one opens with the section; several are shown as tabs. */
+  routes: [Route, ...Route[]];
+}
+
+const overview: Section = { title: "Overview", icon: "overview", routes: [{ path: "", title: "Overview", view: OverviewView }] };
+const sections: Section[] = [
+  overview,
+  {
+    title: "Traffic",
+    icon: "traffic",
+    routes: [
+      { path: "requests", title: "Requests", view: RequestsView },
+      { path: "events", title: "Events", view: EventsView },
+    ],
+  },
+  {
+    title: "Protection",
+    icon: "protection",
+    routes: [
+      { path: "idempotency", title: "Unclear outcomes", view: IdempotencyView },
+      { path: "rules", title: "Rules", view: RulesView },
+      { path: "check", title: "Endpoint check", view: EndpointCheckView },
+    ],
+  },
+  { title: "Settings", icon: "settings", routes: [{ path: "config", title: "Config file", view: ConfigView }] },
 ];
 const faultsRoute: Route = { path: "faults", title: "Faults", view: FaultsView };
 const idempotencyInterval = 5000;
+
+function sectionsFor(faults: boolean): Section[] {
+  if (!faults) return sections;
+  return sections.map((s) => (s.title === "Settings" ? { ...s, routes: [...s.routes, faultsRoute] } : s));
+}
 
 export function Shell({ onLogout }: { onLogout?: () => void }) {
   const [feed] = useState(() => new Feed());
@@ -51,38 +77,67 @@ export function Shell({ onLogout }: { onLogout?: () => void }) {
   }, [feed]);
 
   const { snapshot } = state;
-  const available = snapshot?.status.faults_enabled ? [...routes, faultsRoute] : routes;
   const wanted = useRoute();
-  const route = available.find((r) => r.path === wanted) ?? routes[0];
+  const available = sectionsFor(snapshot?.status.faults_enabled ?? false);
+  // Unknown paths, and those of the former Nodes and Services views, open the overview.
+  const section = available.find((s) => s.routes.some((r) => r.path === wanted)) ?? overview;
+  const route = section.routes.find((r) => r.path === wanted) ?? section.routes[0];
 
   useEffect(() => {
-    document.title = `${route?.title ?? "Nodes"} · ${snapshot?.status.name ?? "Mesh"}`;
-  }, [route, snapshot?.status.name]);
+    document.title = `${route.title} · ${snapshot?.status.name ?? "Project Mesh"}`;
+  }, [route.title, snapshot?.status.name]);
 
-  if (!route) return null;
+  const tone = snapshot && state.connection === "live" ? assess(snapshot, idempotency.data?.open ?? []).tone : "idle";
+  const unclear = idempotency.data?.open.filter(needsOperator).length ?? 0;
+
   return (
     <NoticeContext value={notify}>
       <a className="skip" href="#content">
         Skip to content
       </a>
-      <Faceplate state={state} />
-      <Banner state={state} onReconnect={feed.connect} />
-      <div className="frame">
-        <Sidebar
-          routes={available}
-          current={route}
-          issues={snapshot ? findIssues(snapshot, idempotency.data) : {}}
-          {...(onLogout && { onLogout })}
-        />
-        <main id="content" tabIndex={-1}>
-          {snapshot ? (
-            <MeshContext value={{ ...snapshot, feed: state, idempotency }}>
-              <route.view />
-            </MeshContext>
-          ) : (
-            <Loading what="the cluster state" />
+      <div className={`shell light-${tone}`}>
+        <header className="rail">
+          <Wordmark />
+          <nav aria-label="Sections">
+            <ul>
+              {available.map((s) => (
+                <li key={s.title}>
+                  <Go to={s.routes[0].path} current={s === section ? "page" : undefined}>
+                    <Icon name={s.icon} />
+                    <span>{s.title}</span>
+                    {s.title === "Protection" && unclear > 0 && (
+                      <small>
+                        {unclear} <span className="hidden">to decide</span>
+                      </small>
+                    )}
+                  </Go>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <Preferences state={state} {...(onLogout && { onLogout })} />
+        </header>
+        <div className="page">
+          <Banner state={state} onReconnect={feed.connect} overview={section === overview} />
+          {section.routes.length > 1 && (
+            <nav className="tabs" aria-label={section.title}>
+              {section.routes.map((r) => (
+                <Go key={r.path} to={r.path} current={r === route ? "page" : undefined}>
+                  {r.title}
+                </Go>
+              ))}
+            </nav>
           )}
-        </main>
+          <main id="content" tabIndex={-1}>
+            {snapshot ? (
+              <MeshContext value={{ ...snapshot, feed: state, idempotency }}>
+                <route.view />
+              </MeshContext>
+            ) : (
+              <Loading what="the cluster state" />
+            )}
+          </main>
+        </div>
       </div>
       <div className="notice" role="status">
         {notice && <p>{notice}</p>}
@@ -102,68 +157,14 @@ function useTimedNotice(): [string, (text: string) => void] {
   return [text, notify];
 }
 
-/** Short texts for the menu that say where attention is needed. */
-function findIssues({ nodes, services }: Snapshot, idempotency: Idempotency | null): Record<string, string> {
-  const notAlive = nodes.filter((n) => n.liveness !== "alive").length;
-  const unreachable = services.filter((s) => routableCount(s) === 0).length;
-  const unknown = idempotency?.open.filter(needsOperator).length ?? 0;
-  return {
-    ...(notAlive > 0 && { nodes: `${notAlive} down` }),
-    ...(unreachable > 0 && { services: `${unreachable} down` }),
-    ...(unknown > 0 && { idempotency: `${unknown} unknown` }),
-  };
+interface BannerProps {
+  state: FeedState;
+  onReconnect: () => void;
+  /** The overview says in its headline that there is no leader. */
+  overview: boolean;
 }
 
-function Faceplate({ state }: { state: FeedState }) {
-  const { snapshot, connection } = state;
-  const readings: { label: string; value: string; tone: Tone; state: string }[] = [];
-  if (snapshot) {
-    const { status, nodes } = snapshot;
-    const quorum = quorumOf(status, nodes);
-    const leader = nodes.find((n) => n.id === status.leader_id);
-    readings.push(
-      {
-        label: "Leader",
-        value: status.has_leader ? (leader?.name ?? status.leader_id) : "none",
-        tone: status.has_leader ? "ok" : "bad",
-        state: status.has_leader ? `term ${status.term}` : `electing, term ${status.term}`,
-      },
-      {
-        label: "Voters up",
-        value: `${quorum.up} of ${quorum.voters}`,
-        tone: quorum.spare < 0 ? "bad" : quorum.spare === 0 ? "warn" : "ok",
-        state: quorum.spare < 0 ? "majority lost" : quorum.spare === 0 ? "no spare" : `can lose ${quorum.spare}`,
-      },
-    );
-  }
-  const live = connection === "live";
-  const stale = connection === "lost";
-  readings.push({
-    label: "Live feed",
-    value: live ? "live" : connection,
-    tone: live ? "ok" : connection === "lost" ? "bad" : "idle",
-    state: snapshot ? `from ${snapshot.status.name}` : "waiting",
-  });
-
-  return (
-    <header className="faceplate">
-      <Wordmark />
-      <dl>
-        {readings.map((reading) => (
-          <div key={reading.label}>
-            <dt>{reading.label}</dt>
-            <dd>
-              <strong>{reading.value}</strong>
-              <Mark tone={stale && reading.tone !== "bad" ? "idle" : reading.tone}>{reading.state}</Mark>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </header>
-  );
-}
-
-function Banner({ state, onReconnect }: { state: FeedState; onReconnect: () => void }) {
+function Banner({ state, onReconnect, overview }: BannerProps) {
   const now = useNow();
   if (state.connection === "lost") {
     const seconds = Math.max(0, Math.ceil((state.retryAt - now) / 1000));
@@ -180,13 +181,13 @@ function Banner({ state, onReconnect }: { state: FeedState; onReconnect: () => v
       </div>
     );
   }
-  if (state.snapshot && !state.snapshot.status.has_leader) {
+  if (!overview && state.snapshot && !state.snapshot.status.has_leader) {
     const { needed } = quorumOf(state.snapshot.status, state.snapshot.nodes);
     return (
       <div className="banner" role="alert">
         <p>
           <strong>The cluster has no leader.</strong> Protected requests and changes are refused until{" "}
-          {plural(needed, "voter")} can reach each other and elect one.
+          {plural(needed, "voting machine")} can reach each other and elect one.
         </p>
       </div>
     );
@@ -194,65 +195,29 @@ function Banner({ state, onReconnect }: { state: FeedState; onReconnect: () => v
   return null;
 }
 
-interface SidebarProps {
-  routes: Route[];
-  current: Route;
-  issues: Record<string, string>;
-  onLogout?: () => void;
-}
-
-function Sidebar({ routes, current, issues, onLogout }: SidebarProps) {
-  const [open, setOpen] = useState(false);
+function Preferences({ state, onLogout }: { state: FeedState; onLogout?: () => void }) {
   const [theme, setTheme] = useTheme();
-  const alerts = Object.keys(issues).length;
-
-  const follow = (event: MouseEvent, path: string) => {
-    setOpen(false);
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    navigate(path);
-    document.getElementById("content")?.focus({ preventScroll: true });
-  };
-
+  const { connection, snapshot } = state;
+  const link = { live: "Live", connecting: "Connecting", lost: "Not live" }[connection];
   return (
-    <div className="sidebar">
-      <button type="button" className="menu" aria-expanded={open} aria-controls="views" onClick={() => setOpen(!open)}>
-        <span>{current.title}</span>
-        <span>{open ? "Close menu" : alerts > 0 ? `${plural(alerts, "alert")} · Menu` : "Menu"}</span>
-      </button>
-      <div id="views" className={open ? "views open" : "views"}>
-        <nav aria-label="Views">
-          <ul>
-            {routes.map((route) => (
-              <li key={route.path}>
-                <a
-                  href={`/${route.path}`}
-                  aria-current={route === current ? "page" : undefined}
-                  onClick={(event) => follow(event, route.path)}
-                >
-                  {route.title}
-                  {issues[route.path] && <small>{issues[route.path]}</small>}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="prefs">
-          <label>
-            Theme
-            <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          {onLogout && (
-            <button type="button" onClick={() => void api.logout().finally(onLogout)}>
-              Log out
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="prefs">
+      <p>
+        <Mark tone={connection === "live" ? "ok" : connection === "lost" ? "bad" : "idle"}>{link}</Mark>
+        {snapshot && <span className="soft">Seen from {snapshot.status.name}</span>}
+      </p>
+      <label>
+        <span>Theme</span>
+        <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="system">System</option>
+        </select>
+      </label>
+      {onLogout && (
+        <button type="button" onClick={() => void api.logout().finally(onLogout)}>
+          Log out
+        </button>
+      )}
     </div>
   );
 }

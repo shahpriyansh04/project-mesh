@@ -32,21 +32,21 @@ export function FaultsView() {
   return (
     <>
       <div className="title">
-        <h1>Faults</h1>
+        <h1>Break something on purpose</h1>
         <button type="button" disabled={!active || clearing.busy} onClick={clear}>
           Clear all faults
         </button>
       </div>
       <p className="hint">
-        Breaks traffic that {status.name} sends to another node, for tests. To cut a link fully, set the fault on both ends.
+        Breaks traffic that {status.name} sends to another machine, for tests. To cut a link fully, set the fault on both ends.
       </p>
       <Failure error={clearing.error ?? error} onRetry={() => void reload()} />
       {!data && !error && <Loading what="the faults" />}
-      {data && nodes.length < 2 && <Empty title="This node has no peers yet." />}
+      {data && nodes.length < 2 && <Empty title="There is no other machine yet." />}
       {data && nodes.length > 1 && (
         <>
           <div className="tools">
-            <SearchField label="Search nodes" value={search} onChange={setSearch} />
+            <SearchField label="Search machines" value={search} onChange={setSearch} />
           </div>
           <ul className="faults">
             {rows.map((node) => (

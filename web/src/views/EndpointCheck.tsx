@@ -58,12 +58,12 @@ export function EndpointCheckView() {
           <SelectField
             label="Service"
             value={chosen.name}
-            options={services.map((s) => [s.name, `${s.name} (${routableCount(s)} routable)`] as const)}
+            options={services.map((s) => [s.name, `${s.name} (${routableCount(s)} answering)`] as const)}
             onChange={setService}
           />
           {routableCount(chosen) < 2 && (
             <p>
-              <Mark tone="warn">The check needs at least two routable copies to compare.</Mark>
+              <Mark tone="warn">The check needs at least two copies that answer to compare.</Mark>
             </p>
           )}
           <fieldset>

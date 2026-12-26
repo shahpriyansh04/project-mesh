@@ -91,12 +91,12 @@ export function RequestsView() {
   return (
     <>
       <div className="title">
-        <h1>Requests</h1>
+        <h1>Recent requests</h1>
         <button type="button" aria-pressed={paused !== null} onClick={() => (paused ? setPaused(null) : pause())}>
           {paused ? `Resume${missed > 0 ? ` (${missed} new)` : ""}` : "Pause"}
         </button>
       </div>
-      <p className="hint">Requests that entered the mesh through this node, sampled under load. Bodies and keys are never shown.</p>
+      <p className="hint">Requests that entered through this machine, sampled under load. Bodies and keys are never shown.</p>
       <div className="tools">
         <SearchField label="Search path or method" value={search} onChange={setSearch} />
         <SelectField
@@ -112,7 +112,7 @@ export function RequestsView() {
       {entries.length === 0 && (
         <Empty title="No requests yet.">
           <p>
-            Call a service through this node&rsquo;s proxy, for example <code>http://localhost:8080/&lt;service&gt;/</code>.
+            Call a service through this machine, for example <code>http://localhost:8080/&lt;service&gt;/</code>.
           </p>
         </Empty>
       )}
