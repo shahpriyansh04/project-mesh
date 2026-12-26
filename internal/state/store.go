@@ -1,5 +1,6 @@
 // Package state is the replicated state machine: the node registry, service
-// list, endpoint rules, join tokens, cluster secrets and idempotency records.
+// list, endpoint rules, join tokens, cluster secrets, idempotency records and
+// agent tasks.
 //
 // Every mutation is a command applied through the Raft log. Use Client to
 // propose commands and Store to read the local copy.
@@ -53,6 +54,14 @@ type data struct {
 	// which they completed, and bodyBytes the size of those bodies.
 	bodies    []*core.Record
 	bodyBytes int
+
+	tasks map[string]*task
+	// openTasks indexes the tasks that are not final.
+	openTasks map[string]struct{}
+	taskBytes int // sum of task.bytes
+	// tasksPurged is the latest cutoff of a purge. A request to start a task
+	// from before it is refused.
+	tasksPurged time.Time
 }
 
 func newData() data {
@@ -64,6 +73,9 @@ func newData() data {
 		tokens:  map[string]Token{},
 		records: map[core.RecordKey]*core.Record{},
 		open:    map[core.RecordKey]struct{}{},
+
+		tasks:     map[string]*task{},
+		openTasks: map[string]struct{}{},
 	}
 }
 
@@ -187,8 +199,12 @@ func (s *Store) Rules() []core.Rule {
 func (s *Store) MatchRule(method, path string) *core.Rule {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.d.matchRule(method, path)
+}
+
+func (d *data) matchRule(method, path string) *core.Rule {
 	var best *core.Rule
-	for _, r := range s.d.rules {
+	for _, r := range d.rules {
 		if r.Matches(method, path) && (best == nil || moreSpecific(r, *best)) {
 			best = &r
 		}
@@ -253,14 +269,15 @@ func (s *Store) RecordCounts() map[core.RecordState]int {
 	return counts
 }
 
-// OldestCompleted returns the last update time of the oldest completed record.
+// OldestCompleted returns the last update time of the oldest completed record
+// that PurgeCompleted may drop.
 func (s *Store) OldestCompleted() (time.Time, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var oldest time.Time
 	found := false
 	for _, r := range s.d.records {
-		if r.State == core.RecordCompleted && (!found || r.UpdatedAt.Before(oldest)) {
+		if r.State == core.RecordCompleted && (!found || r.UpdatedAt.Before(oldest)) && !s.d.ofTask(r.Key) {
 			oldest, found = r.UpdatedAt, true
 		}
 	}
@@ -285,11 +302,16 @@ func sortedValues[K cmp.Ordered, V any](m map[K]V) []V {
 	return out
 }
 
-// snapshotVersion guards against reading a snapshot of another format.
-const snapshotVersion = 2
+// snapshotVersion guards against reading a snapshot of another format. Version
+// 2 is the same without tasks.
+const (
+	snapshotVersion    = 3
+	oldSnapshotVersion = 2
+)
 
 // snapshotHeader is the first JSON value of a snapshot. The records follow it
-// one by one, so that neither side holds the encoded whole in memory.
+// one by one, then each task followed by its steps, so that neither side holds
+// the encoded whole in memory.
 type snapshotHeader struct {
 	Version int                `json:"version"`
 	Cluster *Cluster           `json:"cluster,omitempty"`
@@ -299,6 +321,9 @@ type snapshotHeader struct {
 	Rules   []core.Rule        `json:"rules"`
 	Tokens  []Token            `json:"tokens"`
 	Records int                `json:"records"` // number of records that follow
+	Tasks   int                `json:"tasks,omitempty"`
+	// TasksPurged is data.tasksPurged.
+	TasksPurged time.Time `json:"tasks_purged,omitzero"`
 }
 
 type snapshot struct{ d data }
@@ -316,6 +341,9 @@ func (s *Store) Snapshot() io.WriterTo {
 		tokens:  maps.Clone(s.d.tokens),
 		records: maps.Clone(s.d.records),
 		bodies:  slices.Clone(s.d.bodies),
+
+		tasks:       maps.Clone(s.d.tasks),
+		tasksPurged: s.d.tasksPurged,
 	}}
 }
 
@@ -334,6 +362,7 @@ func (s snapshot) WriteTo(w io.Writer) (int64, error) {
 	cw := &countingWriter{w: w}
 	bw := bufio.NewWriterSize(cw, 64<<10)
 	enc := json.NewEncoder(bw)
+	enc.SetEscapeHTML(false) // as marshal does
 	err := enc.Encode(snapshotHeader{
 		Version: snapshotVersion,
 		Cluster: s.d.cluster,
@@ -343,9 +372,13 @@ func (s snapshot) WriteTo(w io.Writer) (int64, error) {
 		Rules:   sortedValues(s.d.rules),
 		Tokens:  sortedValues(s.d.tokens),
 		Records: len(records),
+		Tasks:   len(s.d.tasks), TasksPurged: s.d.tasksPurged,
 	})
 	for i := 0; i < len(records) && err == nil; i++ {
 		err = enc.Encode(records[i])
+	}
+	if err == nil {
+		err = encodeTasks(enc, sortedValues(s.d.tasks))
 	}
 	if err == nil {
 		err = bw.Flush()
@@ -354,6 +387,42 @@ func (s snapshot) WriteTo(w io.Writer) (int64, error) {
 		return cw.n, fmt.Errorf("write state snapshot: %w", err)
 	}
 	return cw.n, nil
+}
+
+func encodeTasks(enc *json.Encoder, tasks []*task) error {
+	for _, t := range tasks {
+		if err := enc.Encode(t.taskMeta); err != nil {
+			return err
+		}
+		for _, s := range t.steps {
+			if err := enc.Encode(s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (d *data) decodeTask(dec *json.Decoder) error {
+	var t task
+	if err := dec.Decode(&t.taskMeta); err != nil {
+		return err
+	}
+	t.bytes = len(t.Input) + len(t.Result)
+	for i := range t.Steps {
+		var s step
+		if err := dec.Decode(&s); err != nil {
+			return fmt.Errorf("step %d of %d: %w", i+1, t.Steps, err)
+		}
+		if s.Number != i+1 {
+			return fmt.Errorf("step %d is where step %d belongs", s.Number, i+1)
+		}
+		d.shareBody(t.ID, &s)
+		t.steps = append(t.steps, &s)
+		t.bytes += s.size()
+	}
+	d.putTask(&t)
+	return nil
 }
 
 type countingWriter struct {
@@ -374,7 +443,7 @@ func (s *Store) Restore(r io.Reader) error {
 	if err := dec.Decode(&in); err != nil {
 		return fmt.Errorf("read state snapshot: %w", err)
 	}
-	if in.Version != snapshotVersion {
+	if in.Version != snapshotVersion && in.Version != oldSnapshotVersion {
 		return fmt.Errorf("read state snapshot: unsupported version %d", in.Version)
 	}
 	d := newData()
@@ -401,8 +470,14 @@ func (s *Store) Restore(r io.Reader) error {
 		}
 		d.putRecord(rec)
 	}
+	for i := range in.Tasks {
+		if err := d.decodeTask(dec); err != nil {
+			return fmt.Errorf("read state snapshot: task %d of %d: %w", i+1, in.Tasks, err)
+		}
+	}
+	d.tasksPurged = in.TasksPurged
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("read state snapshot: data after the last record")
+		return errors.New("read state snapshot: data after its end")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

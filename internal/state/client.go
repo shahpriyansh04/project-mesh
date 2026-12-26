@@ -28,11 +28,11 @@ func NewClient(p Proposer, now func() time.Time) *Client {
 }
 
 func (c *Client) do(ctx context.Context, cmd command, out any) error {
-	args, err := json.Marshal(cmd)
+	args, err := marshal(cmd)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", cmd.op(), err)
 	}
-	raw, err := json.Marshal(envelope{Op: cmd.op(), Args: args})
+	raw, err := marshal(envelope{Op: cmd.op(), Args: args})
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", cmd.op(), err)
 	}
