@@ -172,7 +172,7 @@ func (n *Node) newControl(path, version string, bus *events.Bus, faults *fault.S
 		Listen: n.cfg.Listen.Control, Advertise: n.cfg.Node.Advertise,
 		PasswordHash: n.cfg.Dashboard.PasswordHash, TargetVoters: n.cfg.Raft.Voters,
 		Consensus: n.raft, Membership: n.gossip, Store: n.store, Client: n.client, Events: bus,
-		Cluster: n.cluster, Resolver: operator{n.resolver},
+		Cluster: n.cluster, Resolver: operator{n.resolver}, Tasks: n.tasks,
 		CheckEndpoint: checkEndpoint(endpointcheck.New(n.dispatcher)),
 		Traffic: traffic.NewCollector(traffic.CollectorOptions{
 			NodeID: n.self.ID, Recorder: n.traffic, Registry: n.store, Membership: n.gossip, Peers: n.pool,
@@ -313,8 +313,9 @@ func (n *Node) Run(ctx context.Context) error {
 
 	<-ctx.Done()
 	n.log.Info("node is stopping")
-	<-checksDone                                                               // no check may announce a copy as healthy again
-	err = n.shutdown(func() <-chan struct{} { stopTasks(); return tasksDone }) //nolint:contextcheck // ctx has ended; stopping has its own time limits
+	<-checksDone // no check may announce a copy as healthy again
+	stopRunner := func() <-chan struct{} { stopTasks(); return tasksDone }
+	err = n.shutdown(stopRunner) //nolint:contextcheck // ctx has ended; stopping has its own time limits
 	wg.Wait()
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)

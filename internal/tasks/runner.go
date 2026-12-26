@@ -18,6 +18,9 @@ import (
 
 const (
 	agentDialTimeout = 3 * time.Second
+	// closeGrace is how long an agent keeps its connection after its turn, so
+	// that the answer to the step that ended the turn reaches it first.
+	closeGrace = 500 * time.Millisecond
 	// handBackTime limits how long a stopping node tries to give its tasks back.
 	handBackTime = 3 * time.Second
 	// maxAgentReply limits what is read of an agent's answer. It leaves room
@@ -97,8 +100,12 @@ func (m *Manager) runAgents(ctx context.Context, base string) {
 // runTurn calls the agent and reports how the turn ended. ctx ends when the
 // node stops, over when the turn does.
 func (m *Manager) runTurn(ctx, over context.Context, t state.TaskStatus, base string) {
-	callCtx, cancelCall := context.WithCancel(over)
+	callCtx, cancelCall := context.WithCancel(context.WithoutCancel(over))
 	defer cancelCall()
+	defer context.AfterFunc(over, func() {
+		sleep(callCtx, closeGrace)
+		cancelCall()
+	})()
 	defer context.AfterFunc(ctx, cancelCall)()
 
 	// The local state may show a turn that ended long ago, while it catches up.
@@ -118,7 +125,7 @@ func (m *Manager) runTurn(ctx, over context.Context, t state.TaskStatus, base st
 		end.Excused = true
 	} else if callCtx.Err() == nil {
 		var err error
-		if end, err = m.callAgent(callCtx, sc, t, base); err != nil && callCtx.Err() == nil {
+		if end, err = m.callAgent(callCtx, sc, t, base); err != nil && callCtx.Err() == nil && over.Err() == nil {
 			m.opts.Logger.Warn("agent run ended without a result", "task", t.ID, "turn", t.Turn, "copy", sc.ID, "err", err)
 		}
 	}

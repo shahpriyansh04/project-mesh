@@ -157,23 +157,15 @@ func (s *Server) startTask(w http.ResponseWriter, r *http.Request) error {
 	case in.Limits.MaxSteps < 0 || in.Limits.MaxTokens < 0 || in.Limits.MaxRuntimeSeconds < 0:
 		return badRequest("limits must not be negative")
 	}
-	// Start does not say whether the key repeats, so compare with what this
-	// node knew before.
-	known := map[string]bool{}
-	if in.Key != "" {
-		for _, t := range s.opts.Tasks.List() {
-			known[t.ID] = true
-		}
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 	defer cancel()
-	task, err := s.opts.Tasks.Start(ctx, core.StartTask{Agent: in.Agent, Input: in.Input, Key: in.Key, Limits: in.Limits})
+	task, created, err := s.opts.Tasks.StartNew(ctx, core.StartTask{Agent: in.Agent, Input: in.Input, Key: in.Key, Limits: in.Limits})
 	if err != nil {
 		return err
 	}
-	status := http.StatusCreated
-	if known[task.ID] {
-		status = http.StatusOK
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
 	}
 	return writeJSON(w, status, s.viewTask(task))
 }

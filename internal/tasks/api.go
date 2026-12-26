@@ -142,7 +142,7 @@ func (m *Manager) serveStart(w http.ResponseWriter, r *http.Request) {
 	if len(keys) == 1 {
 		req.Key = keys[0]
 	}
-	task, created, err := m.start(r.Context(), req)
+	task, created, err := m.StartNew(r.Context(), req)
 	if err != nil {
 		m.commandError(err).write(w)
 		return
@@ -309,9 +309,6 @@ func (v valueBody) request() (core.StepRequest, json.RawMessage, *apiError) {
 func (c callBody) request() (core.StepRequest, *apiError) {
 	req := core.StepRequest{
 		Kind: core.StepCall, Service: c.Service, Method: c.Method, Path: c.Path, ContentType: c.ContentType,
-	}
-	if req.Path == "" {
-		req.Path = "/"
 	}
 	switch {
 	case c.Body != nil && c.BodyBase64 != nil:

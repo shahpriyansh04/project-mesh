@@ -253,7 +253,8 @@ func (m *mesh) start(id core.NodeID, session string) *node {
 	n.stop = cancel
 	addr := string(id) + ":8080"
 	n.proxy = &http.Server{Handler: counted(&n.done, n.tasks.Handler())}
-	n.done.Go(func() { _ = n.proxy.Serve(m.net.listen(addr)) })
+	l := m.net.listen(addr)
+	n.done.Go(func() { _ = n.proxy.Serve(l) })
 	n.done.Go(func() { _ = n.resolver.Run(ctx) })
 	n.done.Go(func() {
 		if err := n.tasks.Run(ctx, addr); err != nil {

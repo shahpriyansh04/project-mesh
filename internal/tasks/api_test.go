@@ -48,20 +48,21 @@ func TestStepRequestsThatAreRefused(t *testing.T) {
 			`[]`:                                  "bad_request",
 			`{"value":{"name":"a","value":1}} {}`: "bad_request",
 			`{"value":{"name":"a"}}`:              "bad_request",
-			`{"value":{"name":"a","value":1},"call":{"service":"tool"}}`:              "bad_request",
-			`{"value":{"name":"a","value":1,"more":1}}`:                               "bad_request",
-			`{"value":{"name":"` + strings.Repeat("n", 256) + `","value":1}}`:         "bad_request",
-			"{\"value\":{\"name\":\"a\",\"value\":\"\xff\"}}":                         "bad_request",
-			`{"call":{"service":"tool","method":"post"}}`:                             "bad_request",
-			`{"call":{"service":"Tool","method":"POST"}}`:                             "bad_request",
-			`{"call":{"service":"tool","method":"POST","path":"/a/../risky"}}`:        "bad_request",
-			`{"call":{"service":"tool","method":"POST","body":"a","body_base64":""}}`: "bad_request",
-			`{"call":{"service":"tool","method":"POST","body_base64":"?"}}`:           "bad_request",
-			`{"call":{"service":"tool","method":"POST","content_type":"a\nb"}}`:       "bad_request",
+			`{"value":{"name":"a","value":1},"call":{"service":"tool"}}`:                         "bad_request",
+			`{"value":{"name":"a","value":1,"more":1}}`:                                          "bad_request",
+			`{"value":{"name":"` + strings.Repeat("n", 256) + `","value":1}}`:                    "bad_request",
+			"{\"value\":{\"name\":\"a\",\"value\":\"\xff\"}}":                                    "bad_request",
+			`{"call":{"service":"tool","method":"post","path":"/"}}`:                             "bad_request",
+			`{"call":{"service":"Tool","method":"POST","path":"/"}}`:                             "bad_request",
+			`{"call":{"service":"tool","method":"POST","path":"/a/../risky"}}`:                   "bad_request",
+			`{"call":{"service":"tool","method":"POST","path":"/","body":"a","body_base64":""}}`: "bad_request",
+			`{"call":{"service":"tool","method":"POST","path":"/","body_base64":"?"}}`:           "bad_request",
+			`{"call":{"service":"tool","method":"POST","path":"/","content_type":"a\nb"}}`:       "bad_request",
 			post("/", large):  "body_too_large",
 			value("a", large): "body_too_large",
-			value("a", strings.Repeat("x", maxRequest)):   "body_too_large",
-			`{"call":{"service":"nope","method":"POST"}}`: "unknown_service",
+			value("a", strings.Repeat("x", maxRequest)):              "body_too_large",
+			`{"call":{"service":"tool","method":"POST"}}`:            "bad_request", // no path
+			`{"call":{"service":"nope","method":"POST","path":"/"}}`: "unknown_service",
 		} {
 			status := map[string]int{"bad_request": 400, "body_too_large": 413, "unknown_service": 404}[code]
 			r.want(1, body, status, code)
@@ -386,4 +387,25 @@ func TestStepHash(t *testing.T) {
 			seen[h] = true
 		}
 	}
+}
+
+// The agent hears why its turn ended before the mesh closes the connection.
+func TestAgentHearsWhyItWasStopped(t *testing.T) {
+	play(t, 1, func(t *testing.T, m *mesh) {
+		answers, closing := make(chan stepAnswer, 1), make(chan time.Duration, 1)
+		m.everywhere(func(r *agentRun) any {
+			r.step(1, value("a", 1))
+			answers <- r.step(1, value("b", 1))
+			began := time.Now()
+			<-r.ctx.Done()
+			closing <- time.Since(began)
+			return nil
+		})
+		id := m.startTask(core.TaskLimits{})
+		m.untilState(id, core.TaskFailed, time.Second)
+		heard, closed := <-answers, <-closing
+		if heard.Code != "step_mismatch" || closed == 0 || closed > closeGrace {
+			t.Errorf("answer %+v, closed after %s", heard, closed)
+		}
+	})
 }

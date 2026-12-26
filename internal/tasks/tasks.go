@@ -99,7 +99,7 @@ func (m *Manager) Run(ctx context.Context, proxyAddr string) error {
 
 // Start implements core.TaskService.
 func (m *Manager) Start(ctx context.Context, req core.StartTask) (core.Task, error) {
-	task, _, err := m.start(ctx, req)
+	task, _, err := m.StartNew(ctx, req)
 	return task, err
 }
 
@@ -117,8 +117,8 @@ func (m *Manager) ready(ctx context.Context) error {
 	return nil
 }
 
-// start also reports whether the task is new.
-func (m *Manager) start(ctx context.Context, req core.StartTask) (core.Task, bool, error) {
+// StartNew is Start that also reports whether the task is new.
+func (m *Manager) StartNew(ctx context.Context, req core.StartTask) (core.Task, bool, error) {
 	if err := m.ready(ctx); err != nil {
 		return core.Task{}, false, fmt.Errorf("start task: %w: %w", core.ErrNoLeader, err)
 	}
