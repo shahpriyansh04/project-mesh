@@ -19,7 +19,7 @@ The leader only writes the assignment. It holds no connection to an agent, so a 
 `queued → running → completed | failed | cancelled`, with `waiting_approval` and `waiting_outcome` in between.
 
 1. `create`: the start key (or a random one) gives the task ID, so a repeat finds the same task. A repeat with another agent, input or limits is a conflict. At most 1000 unfinished tasks, and 256 MB saved for all tasks; beyond that a start is refused.
-2. `assign(task, turn+1, copy, node, session, token)`: only for a queued task, and only if the copy is a registered agent copy of that service. The token is random and new for each turn.
+2. `assign(task, turn+1, copy, node, session, token)`: only for a queued task, and only if the copy is a registered agent copy of that service. The token is `<turn>.<random>`, new for each turn. A token whose turn is lower than the task's gets `not_owner`; any other wrong one gets `bad_token`.
 3. The runner on the owner's node sends `POST /run` to the copy and keeps the connection open for the whole turn. No other time limit than the running time.
 4. `begin_step`, `finish_step`, see below.
 5. `end_turn(task, turn, outcome)`: `completed` with a result, `failed` with a reason, or `incomplete`. Completing with an unfinished step fails the task. `incomplete` queues the task again.
@@ -69,12 +69,12 @@ On the proxy, `POST /_mesh/tasks/{id}/steps/{n}` with `Authorization: Bearer <to
 | 409 | `Mesh-Error: task_stopped` | end the run: cancelled, at a limit, failed or completed |
 | 409 | `Mesh-Error: not_owner` | end the run: its turn is over |
 | 422 | `Mesh-Error: step_mismatch` | nothing; the task has failed |
-| 400, 404, 413 | `bad_request`, `unknown_service`, `not_found`, `body_too_large` | fix the call. Nothing was saved, the number is free |
+| 400, 404, 413 | `bad_request` (also for a gap in the numbers), `unknown_service`, `not_found`, `body_too_large` | fix the call. Nothing was saved, the number is free |
 | 503 | `no_quorum`, `no_healthy_copy`, `draining` | send the same step again with a growing delay |
 
 An answer can take as long as the call. If the connection breaks, sending the same step again is always safe. A wrong token gives `401` `bad_token`.
 
-`POST /_mesh/tasks` with `{"agent","input","limits":{}}` and an optional `Idempotency-Key` starts a task: `201` with the task, `200` for a repeat. `GET /_mesh/tasks/{id}` returns `{"task":Task}` without the token. Both need no token, like any service call; `POST` needs the JSON content type. Approving is possible only through the control API.
+`POST /_mesh/tasks` with `{"agent","input","limits":{}}` and an optional `Idempotency-Key` starts a task: `201` with the bare Task, `200` for a repeat. Limits above the agent's are capped to them, not refused. `GET /_mesh/tasks/{id}` returns `{"task":Task}` without the token. Both need no token, like any service call; `POST` needs the JSON content type. Approving is possible only through the control API.
 
 ## What a step does
 
