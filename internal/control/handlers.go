@@ -174,6 +174,10 @@ func (s *Server) putRule(w http.ResponseWriter, r *http.Request) error {
 	if err := s.opts.Config.CheckRule(rule); err != nil {
 		return err
 	}
+	rules := s.opts.Store.Rules()
+	if err := s.allowRuleChange(r, rules, withRule(rules, rule)); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 	defer cancel()
 	if err := s.opts.Client.PutRule(ctx, rule); err != nil {
@@ -186,6 +190,10 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) error {
 	id := r.URL.Query().Get("id")
 	if id == "" {
 		return badRequest("the id parameter is missing")
+	}
+	rules := s.opts.Store.Rules()
+	if err := s.allowRuleChange(r, rules, withoutRule(rules, id)); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 	defer cancel()

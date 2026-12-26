@@ -271,3 +271,30 @@ it("shows which copies are agents", async () => {
   fireEvent.click(screen.getByRole("button", { name: "trip" }));
   expect(screen.getByRole("list", { name: "Copies of trip" }).textContent).toContain("Agent: up to 50 steps, no token limit, 1 h");
 });
+
+it("asks for the password when the node wants a login for a weaker rule", async () => {
+  const session = { login_required: false, authenticated: true, decisions_need_login: true, logged_in: false };
+  const rule: Rule = { method: "POST", path: "/bookings", idempotency_key: "required", approval: "required" };
+  node.answers["GET /session"] = [200, session];
+  node.answers["GET /rules"] = [200, { rules: [rule] }];
+  const refusal: [number, unknown] = [401, { error: { code: "login_required", message: "log in first: it weakens an approval" } }];
+  node.answers["PUT /rules"] = refusal;
+  node.answers["DELETE /rules"] = refusal;
+  node.answers["POST /login"] = [204, null];
+  await openAt("/rules");
+  fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Needs approval/ }));
+  expect(screen.queryByLabelText(/Dashboard password/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+  const password = await screen.findByLabelText(/Dashboard password/);
+  expect(screen.getByRole("alert").textContent).toContain("weakens an approval");
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Needs approval/ }).checked).toBe(false);
+  fireEvent.change(password, { target: { value: "x" } });
+  node.answers["PUT /rules"] = [200, rule];
+  fireEvent.click(screen.getByRole("button", { name: "Log in and save" }));
+  await screen.findByText(/^Saved the rule/);
+
+  fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove rule" }));
+  await screen.findByRole("button", { name: "Log in and remove" });
+});

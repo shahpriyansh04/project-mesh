@@ -91,7 +91,8 @@ type Options struct {
 	Listen    string // listen.control; decides whether a login is needed
 	Advertise string // node.advertise; accepted as a Host
 	// PasswordHash is a bcrypt hash. It is required unless Listen is a loopback
-	// address. There it is asked for only by decisions on agent tasks.
+	// address. There it is asked for only by decisions on agent tasks and by
+	// rule changes that weaken an approval.
 	PasswordHash string
 	TargetVoters int
 

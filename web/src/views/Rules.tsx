@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from "react";
-import { api, type Hook, type KeyPolicy, type Rule } from "../api.ts";
+import { api, ApiError, type Hook, type KeyPolicy, type Rule } from "../api.ts";
 import { formatSpan, hookText, matches, plural, ruleId } from "../format.ts";
 import { useAction, useResource } from "../hooks.ts";
 import { Dialog } from "../ui/Dialog.tsx";
@@ -7,6 +7,7 @@ import { HookFields, MethodSelect } from "../ui/HookFields.tsx";
 import { SearchField, usePage } from "../ui/List.tsx";
 import { Mark } from "../ui/Mark.tsx";
 import { useNotice } from "../ui/Notice.tsx";
+import { usePasswordLogin } from "../ui/PasswordLogin.tsx";
 import { Empty, Failure, Loading } from "../ui/States.tsx";
 import { Table, type Column } from "../ui/Table.tsx";
 
@@ -125,12 +126,29 @@ function OptionTags({ rule }: { rule: Rule }) {
   );
 }
 
+/** The node asks for a login when a change weakens an approval. Only it can tell. */
+function useRuleLogin() {
+  const [refused, setRefused] = useState(false);
+  const password = usePasswordLogin(refused, "for this change", true);
+  const change = async (action: () => Promise<void>) => {
+    await password.login();
+    try {
+      await action();
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === "login_required") setRefused(true);
+      throw failure;
+    }
+  };
+  return { password, change };
+}
+
 const withHook = (name: "check" | "notify", hook: Hook) =>
   hook.target.trim() ? { [name]: { method: hook.method, target: hook.target.trim() } } : {};
 
 function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]; onClose: () => void }) {
   const notify = useNotice();
   const { busy, error, run } = useAction();
+  const { password, change } = useRuleLogin();
   const [method, setMethod] = useState(rule?.method ?? "POST");
   const [path, setPath] = useState(rule?.path ?? "");
   const [policy, setPolicy] = useState<KeyPolicy>(rule?.idempotency_key ?? "required");
@@ -145,7 +163,7 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     run(async () => {
-      await api.putRule({
+      await change(() => api.putRule({
         method,
         path: path.trim(),
         idempotency_key: policy,
@@ -154,7 +172,7 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
         ...(seconds && { timeout_ms: Math.round(Number(seconds) * 1000) }),
         ...(repeatable && { repeatable }),
         ...(approval && { approval: "required" as const }),
-      });
+      }));
       notify(`Saved the rule for ${id}.`);
       onClose();
     });
@@ -249,12 +267,13 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
           </p>
         </div>
         <Failure error={error} />
+        {password.field}
         <div className="buttons">
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save rule"}
+          <button type="submit" className="primary" disabled={busy || !password.ready}>
+            {busy ? "Saving…" : password.asked ? "Log in and save" : "Save rule"}
           </button>
         </div>
       </form>
@@ -265,10 +284,11 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
 function RemoveRule({ rule, onClose }: { rule: Rule; onClose: () => void }) {
   const notify = useNotice();
   const { busy, error, run } = useAction();
+  const { password, change } = useRuleLogin();
   const id = ruleId(rule);
   const remove = () =>
     run(async () => {
-      await api.removeRule(id);
+      await change(() => api.removeRule(id));
       notify(`Removed the rule for ${id}.`);
       onClose();
     });
@@ -285,12 +305,13 @@ function RemoveRule({ rule, onClose }: { rule: Rule; onClose: () => void }) {
         </p>
       )}
       <Failure error={error} />
+      {password.field}
       <div className="buttons">
         <button type="button" onClick={onClose}>
           Keep rule
         </button>
-        <button type="button" className="danger" disabled={busy} onClick={remove}>
-          {busy ? "Removing…" : "Remove rule"}
+        <button type="button" className="danger" disabled={busy || !password.ready} onClick={remove}>
+          {busy ? "Removing…" : password.asked ? "Log in and remove" : "Remove rule"}
         </button>
       </div>
     </Dialog>

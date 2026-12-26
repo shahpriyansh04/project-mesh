@@ -224,7 +224,7 @@ Numbers here are proposed defaults and can be changed in config.
 - The GUI shows the exact request to the person who decides. A task’s input and final result can be opened too. These are the only exceptions to the rule in F7 that bodies are never shown.
 - An approval is valid for one step and one exact request, and is used once.
 - A refusal is returned to the agent as the result of the step, so it can choose another way. Without a decision within 24 hours the step counts as refused.
-- If a dashboard password is set, decisions need a login on localhost too. Without a password, any program on that machine could approve its own request; the GUI says so.
+- If a dashboard password is set, decisions need a login on localhost too. Without a password, any program on that machine could approve its own request; the GUI says so. A rule change that weakens an approval needs the same login. A program that can edit `mesh.yaml` can still change rules, so this guards against mistakes, not against malware.
 
 ### F16 Limits and cancelling
 
