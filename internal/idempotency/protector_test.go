@@ -577,3 +577,114 @@ func TestTransportDoesNotRepeat(t *testing.T) {
 		mu.Unlock()
 	}
 }
+
+// The time limit of the rule holds for the attempt and is on record, so that
+// the leader waits for it.
+func TestRuleTimeout(t *testing.T) {
+	for _, limit := range []time.Duration{2 * time.Second, 10 * time.Minute} {
+		bubble(t, func(t *testing.T, c *cluster) {
+			c.dispatch = hangs
+			c.lead("n1", nil)
+			p := c.protector("n2", "s1")
+			start := time.Now()
+			w := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				p.ServeProtected(w, charge("b"), core.ProtectedRequest{
+					Service: "payments", Path: "/charge", Key: "k1", Rule: &core.Rule{TimeoutMS: limit.Milliseconds()},
+				})
+			}()
+			pass(limit - time.Millisecond)
+			if rec := c.wantState(core.RecordInProgress); rec.TimeoutMS != limit.Milliseconds() {
+				t.Errorf("the record has a time limit of %d ms, want %v", rec.TimeoutMS, limit)
+			}
+			<-done
+			if took := time.Since(start); took != limit {
+				t.Errorf("gave up after %v, want %v", took, limit)
+			}
+			wantAnswer(t, w, 504, codeOutcomeUnknown)
+		})
+	}
+	bubble(t, func(t *testing.T, c *cluster) {
+		send(c.protector("n1", "s1"), charge("b")) // without a rule
+		if rec := c.wantState(core.RecordCompleted); rec.TimeoutMS != testTimeout.Milliseconds() {
+			t.Errorf("the record has a time limit of %d ms, want %v", rec.TimeoutMS, testTimeout)
+		}
+	})
+}
+
+// memoryWriter has only the methods of http.ResponseWriter.
+type memoryWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (w *memoryWriter) Header() http.Header         { return w.header }
+func (w *memoryWriter) WriteHeader(status int)      { w.status = status }
+func (w *memoryWriter) Write(p []byte) (int, error) { return w.body.Write(p) }
+
+// Steps of agent tasks come from inside the mesh, not from an HTTP server.
+func TestRequestFromInsideTheMesh(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Idempotency-Key")+" "+string(body))
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, r.URL.Query().Get("reply"))
+	}))
+	defer srv.Close()
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+	c := newCluster(t)
+	p := c.protector("n1", "s1")
+	p.opts.Dispatcher = roundTripper{transport, srv.Listener.Addr().String()}
+
+	serve := func(method, target, body, key string) (*memoryWriter, core.ProtectedResult) {
+		u, err := url.Parse(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &http.Request{Method: method, URL: u}
+		if body != "" {
+			r.Body = io.NopCloser(strings.NewReader(body))
+		}
+		w := &memoryWriter{header: http.Header{}}
+		return w, p.ServeProtected(w, r, core.ProtectedRequest{
+			Service: "payments", Path: strings.TrimPrefix(u.Path, "/payments"), Key: key,
+		})
+	}
+	large := strings.Repeat("x", 10*testLimit)
+	for i, tt := range []struct{ method, target, body, reply string }{
+		{"POST", "/payments/charge?reply=ok", "b", "ok"},
+		{"GET", "/payments/none", "", ""},
+		{"DELETE", "/payments/one", "", ""},
+		{"POST", "/payments/large?reply=" + large, "b", large},
+	} {
+		key := core.StepKey("t", i+1)
+		for _, repeat := range []bool{false, true} {
+			w, res := serve(tt.method, tt.target, tt.body, key)
+			want := tt.reply
+			if repeat && want == large {
+				want = "" // it was too large to save
+			}
+			if w.status != http.StatusCreated || w.body.String() != want || res.Replay != repeat || res.State != core.RecordCompleted {
+				t.Errorf("%s %.30s: status %d, %d bytes, result %+v", tt.method, tt.target, w.status, w.body.Len(), res)
+			}
+		}
+		call := tt.method + " " + strings.TrimPrefix(tt.target, "/payments") + " " + key + " " + tt.body
+		mu.Lock()
+		if len(seen) != i+1 || seen[i] != call {
+			t.Errorf("the service saw %.200q, want one more call %.80q", seen, call)
+		}
+		mu.Unlock()
+	}
+	w, _ := serve("POST", "/payments/charge?reply=ok", "other", core.StepKey("t", 1))
+	if w.status != 422 || w.header.Get(headerError) != "key_reused" {
+		t.Errorf("another body got %d %v", w.status, w.header)
+	}
+}
