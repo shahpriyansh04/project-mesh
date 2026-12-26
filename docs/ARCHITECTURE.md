@@ -58,7 +58,10 @@
 - The fingerprint is `hex(sha256(body))`, followed by `?` and the raw query when there is one.
 - A client that disconnects does not cancel a protected request that has been sent. The attempt runs to its own timeout so that its outcome is recorded.
 - The leader marks an in-progress record unknown when its owner is dead in gossip for 5 s, when the owner has a new session, or when it is older than twice the request timeout plus 30 s. A late result from the same attempt still completes it.
+- Nothing is sent later than 4 s after the attempt was asked for. The limit is checked at the first write to the service, on the node that owns the copy. A check hook runs only once the leader has known the attempt for 5 s. So a hook never judges a request that is still on its way.
+- A node aborts a record only if it knows that it never sent the request. It never concludes that from the record being absent or old.
 - The leader runs the hooks. A check that is not configured goes straight to notify; a rule without hooks goes to `finished`.
+- Saved bodies take at most 256 MB per node. Beyond that the oldest are dropped, on all nodes alike; their records stay, so repeats are still recognized.
 - An unknown record is kept until a hook, a late result or an operator settles it. Dropping it could run a request twice.
 
 Check hook reply, always `200` with JSON; anything else counts as a failed attempt:
@@ -93,11 +96,14 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 - A join token is `base64url(secret).base64url(sha256(CA certificate DER))`. The second part lets the new node authenticate the cluster before it sends the secret. Only the SHA-256 of the secret is stored.
 - Every RPC except `ClusterService/Join` requires a verified client certificate.
 - Gossip is encrypted with the shared key.
+- A node that starts announces its address to any member it knows, so it can return after an address change. If all nodes change address at once, they cannot find each other.
+- Removal covers cooperative nodes. Every member holds the CA key and the gossip key, so a stolen laptop can forge an identity. In that case create a new cluster.
 
 ## Rules that keep it correct
 
 - Gossip never changes Raft membership.
 - Raft persists term, vote and entries (fsync) before it replies.
+- A call into Raft returns only after `Status` shows its effect.
 - State machine commands carry their own timestamps and are idempotent.
 - A node ID is random, created once, and never reused after removal.
 

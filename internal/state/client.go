@@ -116,11 +116,6 @@ func (c *Client) DeleteRule(ctx context.Context, id string) error {
 	return c.do(ctx, deleteRule{id}, nil)
 }
 
-// ReplaceRules replaces the whole rule set.
-func (c *Client) ReplaceRules(ctx context.Context, rules []core.Rule) error {
-	return c.do(ctx, replaceRules{rules}, nil)
-}
-
 // CreateToken stores the hash of a new join token.
 func (c *Client) CreateToken(ctx context.Context, hash string, expiresAt time.Time) error {
 	return c.do(ctx, createToken{hash, expiresAt.UTC(), c.now()}, nil)

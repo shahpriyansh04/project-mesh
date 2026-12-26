@@ -93,14 +93,14 @@ It does **not** promise exactly-once execution. A service can charge a card and 
 
 ## Results
 
-[docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx. RESULTS_SUMMARY
+[docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
 
 ## Limits
 
 - HTTP/1.1 only, without WebSockets, trailers or gRPC towards services.
 - The mesh registers running services. It does not start them, and it does not replicate their data.
-- Requests are buffered to be hashed if they carry a key (10 MB at most). Saved responses are limited to 1 MB and kept for 24 hours.
-- Every member holds the cluster's CA key, so that any of them can admit a node. Treat each data directory as a secret.
+- Requests are buffered to be hashed if they carry a key (10 MB at most). Saved responses are limited to 1 MB each and 256 MB in total, and kept for 24 hours.
+- Every member holds the cluster's CA key, so that any of them can admit a node. Treat each data directory as a secret, and create a new cluster if a machine is stolen: removing a node does not take the key away from it.
 - Gossip keys and certificates are not rotated.
 
 ## Development

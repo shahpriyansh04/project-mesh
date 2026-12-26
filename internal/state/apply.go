@@ -51,7 +51,6 @@ func init() {
 	register[deleteCopy]()
 	register[putRule]()
 	register[deleteRule]()
-	register[replaceRules]()
 	register[createToken]()
 	register[consumeToken]()
 	register[beginRecord]()
@@ -304,24 +303,6 @@ func (deleteRule) op() string { return "delete_rule" }
 
 func (c deleteRule) apply(d *data) (any, error) {
 	delete(d.rules, c.ID)
-	return nil, nil
-}
-
-type replaceRules struct {
-	Rules []core.Rule `json:"rules"`
-}
-
-func (replaceRules) op() string { return "replace_rules" }
-
-func (c replaceRules) apply(d *data) (any, error) {
-	rules := make(map[string]core.Rule, len(c.Rules))
-	for _, r := range c.Rules {
-		if err := r.Validate(); err != nil {
-			return nil, err
-		}
-		rules[r.ID()] = r
-	}
-	d.rules = rules
 	return nil, nil
 }
 

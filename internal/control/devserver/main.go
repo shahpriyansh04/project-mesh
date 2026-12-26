@@ -156,8 +156,10 @@ func fillServices(ctx context.Context, mesh *controltest.Mesh, ids []core.NodeID
 		{Method: "POST", Path: "/refunds", IdempotencyKey: core.KeyRequired,
 			Notify: &core.Hook{Method: "POST", Target: "/alerts/refund-unknown"}},
 	}
-	if err := mesh.Client.ReplaceRules(ctx, rules); err != nil {
-		return fmt.Errorf("set rules: %w", err)
+	for _, r := range rules {
+		if err := mesh.Client.PutRule(ctx, r); err != nil {
+			return fmt.Errorf("set rules: %w", err)
+		}
 	}
 	dead := ids[min(2, len(ids)-1)]
 	for i, r := range []struct{ service, path, key, reason string }{

@@ -1126,9 +1126,10 @@ type ForwardRequestHead struct {
 	RawQuery      string                 `protobuf:"bytes,4,opt,name=raw_query,json=rawQuery,proto3" json:"raw_query,omitempty"`
 	Headers       []*HeaderField         `protobuf:"bytes,5,rep,name=headers,proto3" json:"headers,omitempty"`
 	ContentLength int64                  `protobuf:"varint,6,opt,name=content_length,json=contentLength,proto3" json:"content_length,omitempty"`
-	// Milliseconds left to send the first byte to the service, counted from
-	// the arrival of this message. Later the request must not be sent. 0 means
-	// no limit.
+	// Milliseconds left to send the first byte to the service. Later the request
+	// must not be sent. 0 means no limit. The time counts from the arrival of
+	// this message or, if the call has the metadata "mesh-start-check", from the
+	// moment the receiver sent its stream header, so transit cannot extend it.
 	StartWithinMs int64 `protobuf:"varint,7,opt,name=start_within_ms,json=startWithinMs,proto3" json:"start_within_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
