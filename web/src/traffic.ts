@@ -1,6 +1,7 @@
 /** Figures about the requests of the last minute. */
 
 import type { MeshEvent, RequestInfo } from "./api.ts";
+import { formatCount } from "./format.ts";
 
 export const windowMs = 60_000;
 /** The feed keeps this many requests, which can be less than a minute of them. */
@@ -56,4 +57,11 @@ export function figuresOf(entries: Entry[], spanMs: number): Figures {
 export function formatShare(share: number): string {
   const percent = share * 100;
   return `${percent > 0 && percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`;
+}
+
+/** Requests per second. Few requests must not look like none. */
+export function formatRate(perSecond: number): string {
+  if (perSecond === 0) return "0/s";
+  if (perSecond < 0.1) return "<0.1/s";
+  return `${perSecond < 9.95 ? perSecond.toFixed(1) : formatCount(Math.round(perSecond))}/s`;
 }

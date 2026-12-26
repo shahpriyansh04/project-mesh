@@ -904,6 +904,565 @@ ul .number {
   padding-bottom: 11px;
 }
 
+/* Map. The heights here must match boxHeight in maplayout.ts. */
+
+.window {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.window span {
+  margin-right: 6px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.is-failed {
+  color: var(--bad);
+}
+.map-numbers {
+  display: grid;
+  gap: 10px;
+}
+.map-readings {
+  display: grid;
+  grid-template-columns: 1.9fr 1fr 1fr 1fr;
+}
+.map-readings > div {
+  padding: 12px 18px 13px;
+}
+.map-readings > div + div {
+  border-left: 1px solid var(--line);
+}
+.map-readings dt {
+  color: var(--soft);
+  font-size: 13px;
+}
+.map-readings dd {
+  color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.map-readings strong {
+  margin-right: 3px;
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.map-readings .is-failed {
+  color: var(--bad);
+}
+.map-readings .repeats strong {
+  color: var(--protected);
+  font-size: 30px;
+}
+.map-missing {
+  max-width: none;
+  padding-inline: 18px;
+}
+
+.map-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  gap: 18px;
+  align-items: start;
+}
+.map-side {
+  align-self: stretch;
+  align-content: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.map-canvas {
+  position: relative;
+  margin: 0 18px;
+}
+.map-linked {
+  position: relative;
+}
+.map-stack {
+  display: grid;
+  gap: 10px;
+}
+.map-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 10px;
+}
+.map-notes {
+  display: grid;
+  gap: 4px;
+  padding: 10px 18px 14px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.map-notes p {
+  max-width: none;
+}
+.map-notes .mark {
+  color: var(--ink);
+}
+
+.map-machine {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: light-dark(#f7f9fc, #1a2238);
+}
+.map-linked .map-machine {
+  position: absolute;
+  overflow: hidden;
+}
+.map-machine:hover {
+  border-color: var(--control);
+}
+.map-machine.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.map-machine.is-dead {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--bad) 60%, transparent);
+  background: var(--bad-wash);
+}
+.map-machine.is-suspected {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.map-machine.dim > * {
+  opacity: 0.45;
+}
+.map-who {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+  padding: 0 8px;
+}
+.map-who > .mark {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 20px;
+}
+.map-machine .pick,
+.map-machine .pick:hover {
+  display: block;
+  width: 100%;
+  min-height: 22px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+/* The whole machine is the target, except for its copies. */
+.map-machine .pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.map-machine .pick:active {
+  transform: none;
+}
+.map-machine .pick:focus-visible {
+  outline: none;
+}
+.map-machine:has(.pick:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.map-copies {
+  display: grid;
+  margin: 6px 0;
+}
+.map-copies.compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.map-copies li {
+  min-width: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 25px;
+}
+.map-copies li.soft {
+  padding-inline: 8px;
+}
+.map-copies.compact li {
+  line-height: 24px;
+}
+.map-machine .map-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 400;
+}
+.compact .map-copy {
+  height: 24px;
+  padding-right: 2px;
+}
+.map-machine .map-copy:hover {
+  background: light-dark(#e9eef8, #26314e);
+}
+.map-machine .map-copy:focus-visible {
+  outline-offset: -2px;
+}
+.map-machine .map-copy.related {
+  background: color-mix(in srgb, var(--request) 20%, transparent);
+}
+.map-machine .map-copy[aria-pressed="true"],
+.map-machine .map-copy[aria-pressed="true"]:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--request) 20%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.map-copy .mark {
+  min-width: 0;
+}
+.map-copy .mark > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-copy .why {
+  flex: 0 1 auto;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+}
+.map-share {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.map-share .soft {
+  display: inline-block;
+  min-width: 34px;
+  text-align: right;
+}
+.map-machine b,
+.load b {
+  font-weight: 600;
+}
+.map-figures {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin: auto 8px 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 19px;
+}
+.map-figures dt {
+  color: var(--soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.map-figures dd {
+  font: 500 13.5px/20px var(--mono);
+}
+.map-figures.none {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+.own {
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  fill: none;
+  stroke: var(--request);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-sends {
+  margin: 6px 8px 0;
+  color: var(--soft);
+  font-size: 13px;
+}
+.map-tiles .map-who {
+  grid-template-columns: minmax(0, 1fr);
+}
+.map-tiles .tags {
+  gap: 4px;
+  margin-top: 3px;
+}
+.map-tiles .map-copies {
+  align-content: start;
+}
+.map-tiles .map-copy {
+  height: 24px;
+}
+.tile-figures {
+  margin: auto 8px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tile-figures .soft {
+  display: block;
+  font-size: 12.5px;
+}
+.meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--request);
+}
+
+.map-lines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.link {
+  --flow: var(--request);
+}
+.link-failing {
+  --flow: var(--bad);
+}
+.link .line,
+.link .flow {
+  fill: none;
+  stroke: var(--flow);
+}
+.link .line {
+  stroke-opacity: 0.32;
+}
+.link .tip {
+  fill: var(--flow);
+}
+.link .flow {
+  stroke-linecap: round;
+}
+.link .flow-few {
+  stroke-dasharray: 0 64;
+}
+.link .flow-some {
+  stroke-dasharray: 0 32;
+}
+.link .flow-many {
+  stroke-dasharray: 0 16;
+}
+.link text {
+  fill: var(--ink);
+  stroke: var(--panel);
+  stroke-width: 4;
+  paint-order: stroke;
+  font: 500 12.5px var(--mono);
+}
+.link .failed {
+  fill: var(--bad);
+}
+.link.faint {
+  opacity: 0.2;
+}
+
+.load > header {
+  gap: 4px 14px;
+}
+.load > header p {
+  flex: 1 1 100%;
+  color: var(--soft);
+  font-size: 13px;
+}
+.load > header .search input {
+  width: 100%;
+}
+.load > header .search {
+  flex: 1 1 100%;
+}
+.load > ul > li {
+  border-top: 1px solid var(--line);
+}
+.load .load-service {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  width: 100%;
+  padding: 9px 18px 12px 12px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+.load .load-service:hover {
+  background: var(--hover);
+}
+.load .load-service:focus-visible {
+  outline-offset: -2px;
+}
+.load-service .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--soft);
+}
+.load-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.load-service > .soft {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.split {
+  grid-column: 1 / -1;
+  margin-left: 6px;
+  display: flex;
+  gap: 2px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--grid);
+}
+.part {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 2px;
+  overflow: hidden;
+  background: light-dark(#d3e0ff, #2c437c);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.part > span:not(.hidden) {
+  padding-inline: 6px 0;
+}
+.part > span + span:not(.hidden) {
+  padding-inline: 0 6px;
+}
+.part-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Striped, so that a part that no longer answers differs in more than its color. */
+.part.off {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--bad-wash) 0 5px,
+    color-mix(in srgb, var(--bad) 32%, var(--bad-wash)) 5px 7px
+  );
+}
+.part.lit:not(.off) {
+  color: #ffffff;
+  background: var(--action);
+}
+.load-copies {
+  padding: 0 18px 12px 34px;
+  font-size: 13px;
+}
+.load-copies li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(44px, auto);
+  gap: 0 10px;
+  align-items: baseline;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+.load-copies .mark {
+  overflow-wrap: anywhere;
+}
+.load-copies .mark > span {
+  min-width: 0;
+}
+.load-copies li > .soft {
+  text-align: right;
+}
+.load-copies [aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* In view also when the selected machine is far down the page. */
+.map-details {
+  position: sticky;
+  top: 16px;
+  z-index: 1;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.map-details > header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-details > header {
+  flex-wrap: nowrap;
+}
+.map-details .figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 14px;
+  padding: 0 18px 16px;
+}
+.map-details dd .soft {
+  font-size: 13px;
+  font-weight: 400;
+}
+.map-details > p {
+  padding: 0 18px 14px;
+  font-size: 13px;
+}
+.map-peers {
+  padding: 9px 18px 11px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.map-peers h3 {
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+.map-peers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.map-peers li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-peers li > span + span {
+  flex: none;
+}
+
 /* Tables */
 
 table {
@@ -1196,6 +1755,40 @@ dialog h2 {
   .readings {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .map-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The list is below the map here, so the details stay in view. */
+  .map-details {
+    position: fixed;
+    top: auto;
+    right: 24px;
+    bottom: 16px;
+    left: 244px;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 60dvh;
+    background: var(--raised);
+  }
+  .map-details > :not(.map-peers) {
+    grid-column: 1 / -1;
+  }
+  .map-details .figures {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .map-readings {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .map-readings > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .map-readings > div:nth-child(n + 2) {
+    border-top: 1px solid var(--line);
+  }
+  .map-readings > div:nth-child(2) {
+    border-left: 0;
+  }
   .readings > div:nth-child(4) {
     border-left: 0;
   }
@@ -1276,6 +1869,15 @@ dialog h2 {
     flex-wrap: wrap;
   }
 
+  .map-details {
+    right: 16px;
+    left: 16px;
+    display: block;
+    max-height: 46dvh;
+  }
+  .map-details .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .machine-head {
     display: none;
   }
@@ -1347,6 +1949,25 @@ dialog h2 {
   }
   .verdict h1 {
     font-size: 24px;
+  }
+  .map-readings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .map-readings > div {
+    padding: 10px 16px;
+  }
+  .map-readings > div:last-child {
+    grid-column: 1 / -1;
+    border-left: 0;
+  }
+  .map-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+  .map-canvas {
+    margin: 0 12px;
+  }
+  .map-machine .map-copy {
+    height: 36px;
   }
   .readings {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1504,5 +2125,26 @@ dialog h2 {
   }
   .slide {
     transition: transform 1s linear;
+  }
+  .part,
+  .meter span {
+    transition: width 0.4s var(--ease);
+  }
+  .link .line {
+    transition: stroke-width 0.4s var(--ease);
+  }
+  .link .flow {
+    animation: flow 1.3s linear infinite;
+  }
+}
+/* One period of the widest gap, so that all lines run at the same speed. */
+@keyframes flow {
+  to {
+    stroke-dashoffset: -64;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .link .flow {
+    display: none;
   }
 }

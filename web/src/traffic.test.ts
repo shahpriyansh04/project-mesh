@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { MeshEvent, RequestInfo } from "./api.ts";
 import { makeEvent } from "./testdata.ts";
-import { figuresOf, formatShare, nodeIdOf, recentTraffic } from "./traffic.ts";
+import { figuresOf, formatRate, formatShare, nodeIdOf, recentTraffic } from "./traffic.ts";
 
 const now = Date.parse("2027-01-01T01:00:00Z");
 
@@ -43,3 +43,7 @@ it.each([
   [0.004, "0.4%"],
   [0.25, "25%"],
 ])("formats the share %d", (share, want) => expect(formatShare(share)).toBe(want));
+
+it("shows few requests per second as more than none", () => {
+  expect([0, 0.03, 0.5, 9.94, 9.96, 1234.5].map(formatRate)).toEqual(["0/s", "<0.1/s", "0.5/s", "9.9/s", "10/s", `${(1235).toLocaleString()}/s`]);
+});
