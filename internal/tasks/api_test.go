@@ -409,3 +409,46 @@ func TestAgentHearsWhyItWasStopped(t *testing.T) {
 		}
 	})
 }
+
+func TestUnknownTaskWithoutAMajority(t *testing.T) {
+	play(t, 3, func(t *testing.T, m *mesh) {
+		get := func() (int, string) {
+			resp, err := m.net.client().Get("http://n3:8080/_mesh/tasks/task1")
+			must(t, err)
+			defer resp.Body.Close()
+			return resp.StatusCode, resp.Header.Get(headerError)
+		}
+		if status, code := get(); status != 404 || code != "not_found" {
+			t.Errorf("no task: %d %s", status, code)
+		}
+		m.node("n3").cutOff()
+		m.startTask(core.TaskLimits{})
+		if status, code := get(); status != 503 || code != "no_quorum" {
+			t.Errorf("a node that may be behind: %d %s", status, code)
+		}
+		m.node("n3").heal()
+		if status, _ := get(); status != 200 {
+			t.Errorf("after the partition: %d", status)
+		}
+	})
+}
+
+func TestInputReachesTheAgentUnchanged(t *testing.T) {
+	play(t, 1, func(t *testing.T, m *mesh) {
+		input := `"` + strings.Repeat("<", core.MaxStepResult-2) + `"`
+		size := make(chan int64, 1)
+		agent := m.node("n1").agent
+		serve := agent.server.Handler
+		agent.server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			size <- r.ContentLength
+			serve.ServeHTTP(w, r)
+		})
+		task, err := m.node("n1").tasks.Start(t.Context(), core.StartTask{Agent: "trip", Input: json.RawMessage(input)})
+		must(t, err)
+		m.untilState(task.ID, core.TaskCompleted, time.Second)
+		// agent.js reads at most 1 MB.
+		if got := <-size; got > int64(len(input)+1000) {
+			t.Errorf("an input of %d bytes is sent as %d bytes", len(input), got)
+		}
+	})
+}

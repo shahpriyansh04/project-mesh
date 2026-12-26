@@ -59,7 +59,7 @@ On the proxy, `POST /_mesh/tasks/{id}/steps/{n}` with `Authorization: Bearer <to
 {"value":{"name":"departure","value":{"any":"JSON"}}}
 ```
 
-`body` is a string; `body_base64` replaces it for binary data. `content_type` defaults to `application/json` when there is a body.
+`body` is a string; `body_base64` replaces it for binary data. `path` is percent-encoded and is sent as it is written; a character that would need an escape is refused. `content_type` defaults to `application/json` when there is a body.
 
 | Status | Answer | The agent should |
 | --- | --- | --- |

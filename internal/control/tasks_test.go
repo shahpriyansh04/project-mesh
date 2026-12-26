@@ -1,6 +1,7 @@
 package control_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/control"
 	"github.com/shahpriyansh04/project-mesh/internal/control/controltest"
 	"github.com/shahpriyansh04/project-mesh/internal/core"
+	"github.com/shahpriyansh04/project-mesh/internal/state"
 )
 
 var taskStart = time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -485,4 +487,47 @@ func TestWeakerApprovalNeedsLogin(t *testing.T) {
 	open.want(http.StatusOK, "PUT", "/api/v1/rules", strict)
 	open.want(http.StatusOK, "PUT", "/api/v1/rules", plain)
 	open.want(http.StatusNoContent, "DELETE", remove, nil)
+}
+
+// lagging is a consensus whose local store has not applied anything yet.
+type lagging struct {
+	core.Consensus
+	truth, local *state.Store
+	err          error
+}
+
+func (l lagging) Barrier(context.Context) error {
+	if l.err != nil {
+		return l.err
+	}
+	var buf bytes.Buffer
+	if _, err := l.truth.Snapshot().WriteTo(&buf); err != nil {
+		return err
+	}
+	return l.local.Restore(&buf)
+}
+
+func TestWeakerApprovalOnANodeThatIsBehind(t *testing.T) {
+	const rule = `{"method":"POST","path":"/bookings","idempotency_key":"required"}`
+	for _, cut := range []bool{false, true} {
+		f := newFixture(t, loopback, withPassword, func(o *control.Options) {
+			l := lagging{Consensus: o.Consensus, truth: o.Store, local: state.NewStore()}
+			if cut {
+				l.err = core.ErrNoLeader
+			}
+			o.Consensus, o.Store = l, l.local
+		})
+		must(t, f.Client.PutRule(t.Context(), core.Rule{
+			Method: "POST", Path: "/bookings", IdempotencyKey: core.KeyRequired, Approval: core.ApprovalRequired,
+		}))
+		want := http.StatusUnauthorized
+		if cut {
+			want = http.StatusServiceUnavailable
+		}
+		f.want(want, "PUT", "/api/v1/rules", rule)
+		f.want(want, "DELETE", "/api/v1/rules?id=POST%20/bookings", nil)
+		if r := f.Store.MatchRule("POST", "/bookings"); r == nil || r.Approval != core.ApprovalRequired {
+			t.Errorf("the approval is gone without a login: %+v", r)
+		}
+	}
 }
