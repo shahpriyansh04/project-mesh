@@ -44,6 +44,13 @@ func (c *Consensus) Propose(_ context.Context, cmd []byte) ([]byte, error) {
 	return c.store.Apply(c.status.LastIndex, cmd), nil
 }
 
+// Barrier implements core.Consensus. The store is never behind.
+func (c *Consensus) Barrier(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
 // Status implements core.Consensus.
 func (c *Consensus) Status() core.RaftStatus {
 	c.mu.Lock()

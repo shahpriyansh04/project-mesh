@@ -1,6 +1,8 @@
 package control
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,8 +13,15 @@ import (
 
 // allowRuleChange asks for a login where a decision would need one and the
 // change lets agent tasks send a request that needed approval before.
-func (s *Server) allowRuleChange(r *http.Request, before, after []core.Rule) error {
-	if s.passwordSet() && s.currentSession(r) == nil && weakensApproval(before, after) {
+func (s *Server) allowRuleChange(ctx context.Context, r *http.Request, change func([]core.Rule) []core.Rule) error {
+	if !s.passwordSet() || s.currentSession(r) != nil {
+		return nil
+	}
+	// The local rules may be behind, and are missing right after a start.
+	if err := s.opts.Consensus.Barrier(ctx); err != nil {
+		return fmt.Errorf("read the rules: %w: %w", core.ErrNoLeader, err)
+	}
+	if rules := s.opts.Store.Rules(); weakensApproval(rules, change(rules)) {
 		return &apiError{http.StatusUnauthorized, "login_required",
 			"log in first: with this change, agent tasks could send a request without the approval that it needs now"}
 	}
