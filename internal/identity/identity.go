@@ -1,6 +1,9 @@
 package identity
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -9,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 )
@@ -40,12 +44,25 @@ type Identity struct {
 	Seeds []Peer `json:"seeds,omitempty"`
 }
 
-// First creates the identity of the first node of a new cluster.
-func First(c Cluster, p Pending, name string, certDER []byte) Identity {
+// Issue creates the identity of a node with direct access to the cluster's
+// secrets. The first node of a cluster admits itself this way.
+func (c Cluster) Issue(p Pending, name string, now time.Time) (Identity, error) {
+	der, err := p.CSR()
+	if err != nil {
+		return Identity{}, err
+	}
+	csr, err := ParseCSR(der)
+	if err != nil {
+		return Identity{}, err
+	}
+	cert, err := c.Sign(csr, now)
+	if err != nil {
+		return Identity{}, err
+	}
 	return Identity{
 		NodeID: p.NodeID, Name: name, ClusterID: c.ID,
-		CertDER: certDER, KeyDER: p.KeyDER, CACertDER: c.CACertDER, GossipKey: c.GossipKey,
-	}
+		CertDER: cert, KeyDER: p.KeyDER, CACertDER: c.CACertDER, GossipKey: c.GossipKey,
+	}, nil
 }
 
 // Validate checks that the parts belong together.
@@ -135,6 +152,20 @@ type Pending struct {
 	KeyDER []byte      `json:"key_der"` // PKCS #8; secret
 }
 
+// NewPending creates a new key and with it a new node ID.
+func NewPending() (Pending, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return Pending{}, fmt.Errorf("create node key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return Pending{}, fmt.Errorf("encode node key: %w", err)
+	}
+	id, err := nodeID(&key.PublicKey)
+	return Pending{NodeID: id, KeyDER: der}, err
+}
+
 // LoadOrCreatePending returns the stored pending join of dataDir or starts one.
 func LoadOrCreatePending(dataDir string) (Pending, error) {
 	var p Pending
@@ -143,13 +174,12 @@ func LoadOrCreatePending(dataDir string) (Pending, error) {
 		if _, err := parseKey(p.KeyDER); err != nil {
 			return Pending{}, fmt.Errorf("%s: %w", filepath.Join(dataDir, pendingFile), err)
 		}
-		return p, ValidateNodeID(p.NodeID)
+		return p, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return Pending{}, err
 	}
-	p.NodeID = NewNodeID()
-	if p.KeyDER, err = NewKey(); err != nil {
+	if p, err = NewPending(); err != nil {
 		return Pending{}, err
 	}
 	return p, writePrivate(dataDir, pendingFile, p)

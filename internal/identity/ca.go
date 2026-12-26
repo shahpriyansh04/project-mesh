@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"regexp"
 	"time"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
@@ -27,8 +26,6 @@ const (
 	// clockSkew backdates certificates for machines whose clocks disagree.
 	clockSkew = 24 * time.Hour
 )
-
-var nodeIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Cluster holds the secrets that every member shares. Its fields match
 // state.Cluster.
@@ -46,15 +43,24 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// NewNodeID returns a random node ID.
-func NewNodeID() core.NodeID { return core.NodeID(randomHex(16)) }
-
-// ValidateNodeID checks that id has the form NewNodeID produces.
-func ValidateNodeID(id core.NodeID) error {
-	if !nodeIDPattern.MatchString(string(id)) {
-		return fmt.Errorf("%w: malformed node ID %q", core.ErrInvalid, id)
+// nodeID derives a node's ID from its public key. The key is random, so the ID
+// is too, but nobody can ask for a certificate with the ID of another node.
+func nodeID(pub *ecdsa.PublicKey) (core.NodeID, error) {
+	hash, err := keyHash(pub)
+	if err != nil {
+		return "", err
 	}
-	return nil
+	return core.NodeID(hash[:32]), nil
+}
+
+// keyHash returns the hex SHA-256 of the key's PKIX encoding.
+func keyHash(pub *ecdsa.PublicKey) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", fmt.Errorf("encode public key: %w", err)
+	}
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // NewCluster creates the identity of a new cluster.
@@ -97,19 +103,6 @@ func newSerial() (*big.Int, error) {
 	return n, nil
 }
 
-// NewKey creates a node's private key as PKCS #8 DER.
-func NewKey() ([]byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, fmt.Errorf("create node key: %w", err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, fmt.Errorf("encode node key: %w", err)
-	}
-	return der, nil
-}
-
 func parseKey(der []byte) (*ecdsa.PrivateKey, error) {
 	key, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
@@ -122,14 +115,14 @@ func parseKey(der []byte) (*ecdsa.PrivateKey, error) {
 	return ec, nil
 }
 
-// NewCSR creates a signing request for id with the private key keyDER.
-func NewCSR(id core.NodeID, keyDER []byte) ([]byte, error) {
-	key, err := parseKey(keyDER)
+// CSR returns the certificate signing request of the node, as DER.
+func (p Pending) CSR() ([]byte, error) {
+	key, err := parseKey(p.KeyDER)
 	if err != nil {
 		return nil, err
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader,
-		&x509.CertificateRequest{Subject: pkix.Name{CommonName: string(id)}}, key)
+		&x509.CertificateRequest{Subject: pkix.Name{CommonName: string(p.NodeID)}}, key)
 	if err != nil {
 		return nil, fmt.Errorf("create certificate request: %w", err)
 	}
@@ -145,7 +138,8 @@ type CSR struct {
 	publicKey any
 }
 
-// ParseCSR checks that der is signed with its own key and names a valid node ID.
+// ParseCSR checks that der is signed with its own key and names the node ID
+// that belongs to that key.
 func ParseCSR(der []byte) (CSR, error) {
 	req, err := x509.ParseCertificateRequest(der)
 	if err != nil {
@@ -158,12 +152,18 @@ func ParseCSR(der []byte) (CSR, error) {
 	if !ok || pub.Curve != elliptic.P256() {
 		return CSR{}, fmt.Errorf("%w: certificate request must use an ECDSA P-256 key", core.ErrInvalid)
 	}
-	id := core.NodeID(req.Subject.CommonName)
-	if err := ValidateNodeID(id); err != nil {
+	hash, err := keyHash(pub)
+	if err != nil {
 		return CSR{}, err
 	}
-	sum := sha256.Sum256(req.RawSubjectPublicKeyInfo)
-	return CSR{NodeID: id, KeyHash: hex.EncodeToString(sum[:]), publicKey: pub}, nil
+	id, err := nodeID(pub)
+	if err != nil {
+		return CSR{}, err
+	}
+	if req.Subject.CommonName != string(id) {
+		return CSR{}, fmt.Errorf("%w: certificate request: the node ID does not belong to the key", core.ErrInvalid)
+	}
+	return CSR{NodeID: id, KeyHash: hash, publicKey: pub}, nil
 }
 
 // Sign issues a node certificate. The node ID is also its DNS name, so a

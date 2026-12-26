@@ -37,9 +37,8 @@ func newCluster(t *testing.T) identity.Cluster {
 
 func newIdentity(t *testing.T, c identity.Cluster) identity.Identity {
 	t.Helper()
-	p := identity.Pending{NodeID: identity.NewNodeID(), KeyDER: must[[]byte](t)(identity.NewKey())}
-	csr := must[identity.CSR](t)(identity.ParseCSR(must[[]byte](t)(identity.NewCSR(p.NodeID, p.KeyDER))))
-	return identity.First(c, p, "n", must[[]byte](t)(c.Sign(csr, time.Now())))
+	p := must[identity.Pending](t)(identity.NewPending())
+	return must[identity.Identity](t)(c.Issue(p, "n", time.Now()))
 }
 
 // service answers InFlight with the caller's identity recorded.

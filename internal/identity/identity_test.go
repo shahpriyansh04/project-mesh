@@ -17,23 +17,20 @@ import (
 
 func newIdentity(t *testing.T, c Cluster) Identity {
 	t.Helper()
-	p, err := LoadOrCreatePending(t.TempDir())
+	id, err := c.Issue(newPending(t), "a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	der, err := NewCSR(p.NodeID, p.KeyDER)
+	return id
+}
+
+func newPending(t *testing.T) Pending {
+	t.Helper()
+	p, err := NewPending()
 	if err != nil {
 		t.Fatal(err)
 	}
-	csr, err := ParseCSR(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := c.Sign(csr, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return First(c, p, "a", cert)
+	return p
 }
 
 func newCluster(t *testing.T) Cluster {
@@ -51,7 +48,7 @@ func TestSaveLoad(t *testing.T) {
 		t.Fatalf("load before join: %v", err)
 	}
 	want := newIdentity(t, newCluster(t))
-	want.Seeds = []Peer{{ID: NewNodeID(), PeerAddr: "10.0.0.1:7443", GossipAddr: "10.0.0.1:7946"}}
+	want.Seeds = []Peer{{ID: "x", PeerAddr: "10.0.0.1:7443", GossipAddr: "10.0.0.1:7946"}}
 	if _, err := LoadOrCreatePending(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -142,20 +139,18 @@ func TestToken(t *testing.T) {
 }
 
 func TestParseCSRRejects(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	badID, err := NewCSR("not-an-id", key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tampered, err := NewCSR(NewNodeID(), key)
+	p := newPending(t)
+	tampered, err := p.CSR()
 	if err != nil {
 		t.Fatal(err)
 	}
 	tampered[len(tampered)-1] ^= 1
-	for name, der := range map[string][]byte{"garbage": []byte("x"), "bad ID": badID, "tampered": tampered} {
+	p.NodeID = newPending(t).NodeID
+	stolenID, err := p.CSR()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, der := range map[string][]byte{"garbage": []byte("x"), "ID of another node": stolenID, "tampered": tampered} {
 		if _, err := ParseCSR(der); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
