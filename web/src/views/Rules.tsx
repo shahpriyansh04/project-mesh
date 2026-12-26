@@ -1,10 +1,11 @@
 import { useState, type SubmitEvent } from "react";
 import { api, type Hook, type KeyPolicy, type Rule } from "../api.ts";
-import { hookText, matches, plural, ruleId } from "../format.ts";
+import { formatSpan, hookText, matches, plural, ruleId } from "../format.ts";
 import { useAction, useResource } from "../hooks.ts";
 import { Dialog } from "../ui/Dialog.tsx";
 import { HookFields, MethodSelect } from "../ui/HookFields.tsx";
 import { SearchField, usePage } from "../ui/List.tsx";
+import { Mark } from "../ui/Mark.tsx";
 import { useNotice } from "../ui/Notice.tsx";
 import { Empty, Failure, Loading } from "../ui/States.tsx";
 import { Table, type Column } from "../ui/Table.tsx";
@@ -20,7 +21,7 @@ export function RulesView() {
   const [open, setOpen] = useState<Open>(null);
   const rules = data ?? [];
   const found = rules.filter((r) =>
-    matches(search, ruleId(r), r.idempotency_key, r.check ? hookText(r.check) : "", r.notify ? hookText(r.notify) : ""),
+    matches(search, ruleId(r), r.idempotency_key, r.check ? hookText(r.check) : "", r.notify ? hookText(r.notify) : "", ...optionsOf(r)),
   );
   const { rows, pager } = usePage(found, pageSize);
   const close = () => {
@@ -39,6 +40,7 @@ export function RulesView() {
       ),
     },
     { title: "Idempotency key", className: "broad", render: (r) => r.idempotency_key },
+    { title: "Options", className: "broad", render: (r) => <OptionTags rule={r} /> },
     { title: "Check hook", className: "mono wide", render: (r) => <HookCell hook={r.check} /> },
     { title: "Notify hook", className: "mono wide", render: (r) => <HookCell hook={r.notify} /> },
     {
@@ -67,7 +69,7 @@ export function RulesView() {
       </div>
       <p className="hint">
         A rule makes the idempotency key mandatory for an endpoint, or names the hooks to call when nobody knows whether a
-        request ran.
+        request ran. It can also give an endpoint more time, allow the mesh to repeat it, or make agent tasks ask a person first.
       </p>
       <Failure error={error} onRetry={() => void reload()} />
       {!data && !error && <Loading what="the rules" />}
@@ -100,6 +102,29 @@ function HookCell({ hook }: { hook: Hook | undefined }) {
   return hook ? hookText(hook) : <span className="soft">none</span>;
 }
 
+/** What a rule changes besides the key and the hooks. */
+function optionsOf(rule: Rule): string[] {
+  return [
+    ...(rule.approval === "required" ? ["needs approval"] : []),
+    ...(rule.repeatable ? ["safe to repeat"] : []),
+    ...(rule.timeout_ms ? [`up to ${rule.timeout_ms % 1000 ? `${rule.timeout_ms / 1000} s` : formatSpan(rule.timeout_ms)}`] : []),
+  ];
+}
+
+function OptionTags({ rule }: { rule: Rule }) {
+  const options = optionsOf(rule);
+  if (options.length === 0) return <span className="soft">none</span>;
+  return (
+    <span className="tags">
+      {options.map((option) => (
+        <span key={option} className="tag">
+          {option}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 const withHook = (name: "check" | "notify", hook: Hook) =>
   hook.target.trim() ? { [name]: { method: hook.method, target: hook.target.trim() } } : {};
 
@@ -111,6 +136,9 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
   const [policy, setPolicy] = useState<KeyPolicy>(rule?.idempotency_key ?? "required");
   const [check, setCheck] = useState<Hook>(rule?.check ?? { method: "GET", target: "" });
   const [notifyHook, setNotifyHook] = useState<Hook>(rule?.notify ?? { method: "POST", target: "" });
+  const [seconds, setSeconds] = useState(rule?.timeout_ms ? String(rule.timeout_ms / 1000) : "");
+  const [repeatable, setRepeatable] = useState(rule?.repeatable ?? false);
+  const [approval, setApproval] = useState(rule?.approval === "required");
   const id = `${method} ${path.trim()}`;
   const replaces = !rule && taken.includes(id);
 
@@ -123,6 +151,9 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
         idempotency_key: policy,
         ...withHook("check", check),
         ...withHook("notify", notifyHook),
+        ...(seconds && { timeout_ms: Math.round(Number(seconds) * 1000) }),
+        ...(repeatable && { repeatable }),
+        ...(approval && { approval: "required" as const }),
       });
       notify(`Saved the rule for ${id}.`);
       onClose();
@@ -185,6 +216,38 @@ function EditRule({ rule, taken, onClose }: { rule: Rule | null; taken: string[]
           hook={notifyHook}
           onChange={setNotifyHook}
         />
+        <fieldset>
+          <legend>Options</legend>
+          <label className="choice">
+            <input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} />
+            <span>
+              Needs approval<small>An agent task pauses before this request until a person allows it. Other clients are not asked.</small>
+            </span>
+          </label>
+          <label className="choice">
+            <input type="checkbox" checked={repeatable} onChange={(e) => setRepeatable(e.target.checked)} />
+            <span>
+              Safe to repeat
+              <small>If nobody knows whether a request ran, it may run again without asking a hook or a person. Choose this only if that does no harm.</small>
+            </span>
+          </label>
+        </fieldset>
+        <div className="field">
+          <label htmlFor="rule-timeout">Time limit in seconds (optional)</label>
+          <input
+            id="rule-timeout"
+            type="number"
+            min={0.001}
+            max={600}
+            step="any"
+            aria-describedby="rule-timeout-hint"
+            value={seconds}
+            onChange={(e) => setSeconds(e.target.value)}
+          />
+          <p id="rule-timeout-hint" className="hint">
+            Replaces the usual time limit of a request, for example for a slow model. At most 600.
+          </p>
+        </div>
         <Failure error={error} />
         <div className="buttons">
           <button type="button" onClick={onClose}>
@@ -213,8 +276,14 @@ function RemoveRule({ rule, onClose }: { rule: Rule; onClose: () => void }) {
     <Dialog title={`Remove ${id}`} onClose={onClose}>
       <p>
         {rule.idempotency_key === "required" && "Requests without an Idempotency-Key are accepted again. "}
-        {rule.check ?? rule.notify ? "Its hooks are no longer called for unknown outcomes." : ""}
+        {rule.check ?? rule.notify ? "Its hooks are no longer called for unknown outcomes. " : ""}
+        {rule.timeout_ms ? "The usual time limit applies again." : ""}
       </p>
+      {rule.approval === "required" && (
+        <p>
+          <Mark tone="warn">Agent tasks can then send this request without asking anybody.</Mark>
+        </p>
+      )}
       <Failure error={error} />
       <div className="buttons">
         <button type="button" onClick={onClose}>

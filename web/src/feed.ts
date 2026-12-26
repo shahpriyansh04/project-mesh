@@ -108,8 +108,8 @@ export class Feed {
     this.#watchSilence();
     if (message.type === "snapshot") {
       this.#attempts = 0;
-      const { status, nodes, services } = message;
-      this.#set({ connection: "live", snapshot: { status, nodes, services }, updatedAt: Date.now() });
+      const { status, nodes, services, tasks, task_counts } = message;
+      this.#set({ connection: "live", snapshot: { status, nodes, services, tasks, task_counts }, updatedAt: Date.now() });
       return;
     }
     // Events can come in bursts: show them in batches.
