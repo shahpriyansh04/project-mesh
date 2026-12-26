@@ -62,7 +62,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if event.Status == 0 {
 			event.Status = statusClientGone
 		}
-		event.DurationMS = float64(time.Since(start).Microseconds()) / 1000
+		took := time.Since(start)
+		event.DurationMS = float64(took.Microseconds()) / 1000
+		d.opts.Traffic.Ingress(took, event.Status >= http.StatusInternalServerError, event.Replayed)
 		h.opts.Events.PublishRequest(event)
 	}()
 	h.serve(rec, r, &event)

@@ -15,6 +15,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 // API is a client of one node's control API.
@@ -289,6 +290,12 @@ func (a *API) Events(ctx context.Context, t events.Type, limit int) ([]events.Ev
 	out, err := get[struct{ Events []events.Event }](ctx, a,
 		"/api/v1/events?type="+string(t)+"&limit="+strconv.Itoa(limit))
 	return out.Events, err
+}
+
+// Traffic returns the request counts of the whole mesh over the last 10 or 60
+// seconds, as this node gathers them.
+func (a *API) Traffic(ctx context.Context, window int) (traffic.Summary, error) {
+	return get[traffic.Summary](ctx, a, "/api/v1/traffic?window="+strconv.Itoa(window))
 }
 
 // Idempotency returns the record counts and the unsettled records.

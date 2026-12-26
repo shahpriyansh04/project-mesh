@@ -25,6 +25,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/gen/meshv1"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 const (
@@ -125,8 +126,11 @@ type mesh struct {
 	members *fakeMembership
 	peers   fakePeers
 	a, b    *Dispatcher
-	bus     *events.Bus
-	ingress *httptest.Server
+	// What the two nodes have counted. Use traffic to read it.
+	countsA, countsB *traffic.Recorder
+	clock            *testClock
+	bus              *events.Bus
+	ingress          *httptest.Server
 }
 
 func newMesh(t testing.TB, timeout time.Duration) *mesh {
@@ -139,13 +143,15 @@ func newMesh(t testing.TB, timeout time.Duration) *mesh {
 			healthy:  map[core.CopyID]bool{},
 		},
 		peers: fakePeers{},
+		clock: &testClock{t: time.Now()},
 		bus:   events.NewBus(events.Options{History: 1000, PerSecond: 1 << 30, Now: time.Now}),
 	}
 	for _, id := range []core.NodeID{nodeA, nodeB, nodeC} {
 		must(t, m.client.UpsertNode(t.Context(), core.Node{ID: id, Name: string(id)}))
 	}
-	m.a = NewDispatcher(DispatcherOptions{NodeID: nodeA, Store: store, Membership: m.members, Peers: m.peers})
-	m.b = NewDispatcher(DispatcherOptions{NodeID: nodeB, Store: store, Membership: m.members, Peers: m.peers})
+	m.countsA, m.countsB = traffic.NewRecorder(m.clock.now), traffic.NewRecorder(m.clock.now)
+	m.a = NewDispatcher(DispatcherOptions{NodeID: nodeA, Store: store, Membership: m.members, Peers: m.peers, Traffic: m.countsA})
+	m.b = NewDispatcher(DispatcherOptions{NodeID: nodeB, Store: store, Membership: m.members, Peers: m.peers, Traffic: m.countsB})
 	t.Cleanup(m.a.Close)
 	t.Cleanup(m.b.Close)
 	m.serveForward(nodeB, NewForwardServer(m.b))

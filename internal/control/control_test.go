@@ -22,6 +22,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 const (
@@ -287,6 +288,91 @@ func TestRoutable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTraffic(t *testing.T) {
+	f := newFixture(t, loopback)
+	clock := newClock()
+	f.Traffic.Now = clock.now
+	n1, n2, n3 := f.Traffic.Recorder("n1"), f.Traffic.Recorder("n2"), f.Traffic.Recorder("n3")
+	const own, other = core.CopyID("n1/payments/127.0.0.1:9001"), core.CopyID("n2/payments/127.0.0.1:9002")
+	n1.Ingress(time.Millisecond, false, true)
+	n3.Ingress(time.Millisecond, false, false)
+	for i := range 3 {
+		n1.Sent(own, time.Millisecond, i == 0)
+	}
+	n2.Sent(own, time.Millisecond, false)
+	clock.advance(20 * time.Second)
+	f.Membership.Set("n3", core.Dead, time.Now())
+
+	var got map[string]any
+	must(t, json.Unmarshal(f.want(http.StatusOK, "GET", "/api/v1/traffic", nil).body, &got))
+	roundEstimates(t, got)
+	var want map[string]any
+	must(t, json.Unmarshal([]byte(`{"window_seconds":60,
+		"nodes":[{"node_id":"n1","reported":true,"covered_seconds":20,"last_report":"recently"},
+			{"node_id":"n2","reported":true,"covered_seconds":20,"last_report":"recently"},
+			{"node_id":"n3","reported":false,"covered_seconds":0,"last_report":null}],
+		"ingress":{"requests":1,"per_second":0.05,"failed":0,"replayed":1,"p50_ms":1,"p95_ms":1},
+		"entries":[{"node_id":"n1","requests":1,"per_second":0.05,"failed":0,"replayed":1,"p50_ms":1,"p95_ms":1},
+			{"node_id":"n2","requests":0,"per_second":0,"failed":0,"replayed":0,"p50_ms":null,"p95_ms":null}],
+		"copies":[{"copy_id":"`+string(own)+`","service":"payments","node_id":"n1",
+				"requests":4,"per_second":0.2,"failed":1,"share":1,"p50_ms":1,"p95_ms":1},
+			{"copy_id":"`+string(other)+`","service":"payments","node_id":"n2",
+				"requests":0,"per_second":0,"failed":0,"share":0,"p50_ms":null,"p95_ms":null}],
+		"links":[{"from":"n1","to":"n1","requests":3,"per_second":0.15,"failed":1},
+			{"from":"n2","to":"n1","requests":1,"per_second":0.05,"failed":0}]}`), &want))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+
+	short := get[traffic.Summary](f, "/api/v1/traffic?window=10")
+	if short.WindowSeconds != 10 || short.Ingress.Requests != 0 || short.Nodes[0].CoveredSeconds != 10 {
+		t.Errorf("window of 10 s: %+v", short)
+	}
+	for _, query := range []string{"window=0", "window=30", "window=61", "window=-10", "window=ten", "window=10.0"} {
+		if a := f.want(http.StatusBadRequest, "GET", "/api/v1/traffic?"+query, nil); a.code(t) != "invalid" {
+			t.Errorf("%s: code %q", query, a.code(t))
+		}
+	}
+	f.want(http.StatusMethodNotAllowed, "POST", "/api/v1/traffic", nil)
+}
+
+// roundEstimates checks the latencies of requests that took 1 ms and the times
+// of reports, and replaces them by fixed values.
+func roundEstimates(t *testing.T, v any) {
+	t.Helper()
+	switch v := v.(type) {
+	case []any:
+		for _, item := range v {
+			roundEstimates(t, item)
+		}
+	case map[string]any:
+		for key, item := range v {
+			switch item := item.(type) {
+			case float64:
+				if key == "p50_ms" || key == "p95_ms" {
+					if item < 0.9 || item > 1.1 {
+						t.Errorf("%s = %v, want about 1", key, item)
+					}
+					v[key] = 1.0
+				}
+			case string:
+				if at, err := time.Parse(time.RFC3339, item); key == "last_report" && err == nil && time.Since(at) < time.Minute {
+					v[key] = "recently"
+				}
+			default:
+				roundEstimates(t, item)
+			}
+		}
+	}
+}
+
+func TestTrafficNeedsLogin(t *testing.T) {
+	f := newFixture(t, public)
+	f.want(http.StatusUnauthorized, "GET", "/api/v1/traffic", nil)
+	f.login()
+	f.want(http.StatusOK, "GET", "/api/v1/traffic", nil)
 }
 
 func TestAddAndRemoveCopy(t *testing.T) {
@@ -572,7 +658,7 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	must(t, f.Client.CreateToken(t.Context(), "stored-token-hash", time.Now().Add(time.Minute)))
 	var all bytes.Buffer
 	for _, path := range []string{
-		"session", "status", "nodes", "nodes/n2/removal-check", "services", "rules", "config",
+		"session", "status", "nodes", "nodes/n2/removal-check", "services", "traffic", "rules", "config",
 		"requests", "events", "idempotency", "faults",
 	} {
 		a := f.want(http.StatusOK, "GET", "/api/v1/"+path, nil)

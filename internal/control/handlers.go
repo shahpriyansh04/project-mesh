@@ -94,6 +94,23 @@ func (s *Server) getServices(w http.ResponseWriter, _ *http.Request) error {
 	return writeJSON(w, http.StatusOK, map[string]any{"services": s.serviceViews()})
 }
 
+func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) error {
+	var window int
+	switch r.URL.Query().Get("window") {
+	case "10":
+		window = 10
+	case "", "60":
+		window = 60
+	default:
+		return badRequest("window must be 10 or 60")
+	}
+	summary, err := s.opts.Traffic.Collect(r.Context(), window)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, summary)
+}
+
 func (s *Server) addCopy(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Service    string      `json:"service"`
