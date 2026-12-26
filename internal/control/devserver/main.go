@@ -185,7 +185,7 @@ func traffic(ctx context.Context, mesh *controltest.Mesh) {
 	mesh.Events.Publish(events.TypeCluster, "laptop-b joined as a voter")
 	copies := mesh.Store.Copies()
 	for range 45 {
-		mesh.Events.PublishRequest(request(copies))
+		mesh.Events.PublishRequest(request(mesh, copies))
 	}
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
@@ -194,7 +194,7 @@ func traffic(ctx context.Context, mesh *controltest.Mesh) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			mesh.Events.PublishRequest(request(copies))
+			mesh.Events.PublishRequest(request(mesh, copies))
 			mesh.Consensus.Update(func(st *core.RaftStatus) {
 				st.LastIndex++
 				st.CommitIndex, st.AppliedIndex = st.LastIndex, st.LastIndex
@@ -206,8 +206,11 @@ func traffic(ctx context.Context, mesh *controltest.Mesh) {
 	}
 }
 
-func request(copies []core.ServiceCopy) events.Request {
-	c := copies[rand.IntN(len(copies))]                                                       //nolint:gosec // made-up data
+func request(mesh *controltest.Mesh, copies []core.ServiceCopy) events.Request {
+	c := copies[rand.IntN(len(copies))] //nolint:gosec // made-up data
+	for mesh.Membership.Liveness(c.NodeID) != core.Alive {
+		c = copies[rand.IntN(len(copies))] //nolint:gosec // made-up data
+	}
 	r := events.Request{Service: c.Service, Copy: c.ID, DurationMS: 1 + rand.ExpFloat64()*18, //nolint:gosec // made-up data
 		Method: "GET", Path: "/" + c.Service + "/" + fmt.Sprint(rand.IntN(900)), Status: http.StatusOK} //nolint:gosec // made-up data
 	switch n := rand.IntN(20); { //nolint:gosec // made-up data
