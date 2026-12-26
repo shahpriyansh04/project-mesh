@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -190,21 +189,19 @@ func (n *Node) peerAddr(id core.NodeID) (string, bool) {
 	return "", false
 }
 
-// otherNodes lists every node this one has heard of, from the same sources as
-// peerAddr and from the reply to its join.
-func (n *Node) otherNodes() []core.NodeID {
-	ids := map[core.NodeID]struct{}{}
+// peers lists every other node this one has heard of, from the same sources as
+// peerAddr and from the reply to its join. A node can appear more than once,
+// with different addresses.
+func (n *Node) peers() []identity.Peer {
+	var out []identity.Peer
 	for _, peer := range n.store.Nodes() {
-		ids[peer.ID] = struct{}{}
+		out = append(out, identity.Peer{ID: peer.ID, PeerAddr: peer.PeerAddr, GossipAddr: peer.GossipAddr})
 	}
 	for _, s := range n.raft.Status().Servers {
-		ids[s.ID] = struct{}{}
+		out = append(out, identity.Peer{ID: s.ID, PeerAddr: s.Addr})
 	}
-	for _, peer := range n.seeds {
-		ids[peer.ID] = struct{}{}
-	}
-	delete(ids, n.self.ID)
-	return slices.Sorted(maps.Keys(ids))
+	out = append(out, n.seeds...)
+	return slices.DeleteFunc(out, func(p identity.Peer) bool { return p.ID == n.self.ID || p.PeerAddr == "" })
 }
 
 // gossipSeeds lists the gossip addresses of the other nodes. Until the local
@@ -325,6 +322,9 @@ func (n *Node) register(ctx context.Context) error {
 		if err == nil {
 			return n.sync.Run(ctx)
 		}
+		if rpc.RefusedAsRemoved(err) {
+			return ErrRemoved
+		}
 		n.log.Debug("not registered yet", "error", err)
 		select {
 		case <-ctx.Done():
@@ -337,8 +337,18 @@ func (n *Node) register(ctx context.Context) error {
 func (n *Node) registerOnce(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, clusterTimeout)
 	defer cancel()
+	// After a change of address the leader cannot reach this node, so it would
+	// never learn who leads. It therefore tells any member first. Failing is
+	// fine if the address is still the old one.
+	var announceErr error
+	if peers := n.peers(); len(peers) > 0 {
+		announceErr = n.cluster.Announce(ctx, n.self, peers)
+		if rpc.RefusedAsRemoved(announceErr) {
+			return announceErr
+		}
+	}
 	if err := n.raft.Barrier(ctx); err != nil {
-		return fmt.Errorf("wait for the cluster: %w", err)
+		return errors.Join(fmt.Errorf("wait for the cluster: %w", err), announceErr)
 	}
 	if have, ok := n.store.Node(n.self.ID); ok {
 		want := n.self
@@ -373,8 +383,8 @@ func (n *Node) watchRemoval(ctx context.Context) error {
 func (n *Node) refusedByPeers(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	for _, id := range n.otherNodes() {
-		conn, err := n.pool.Conn(id)
+	for _, peer := range n.peers() {
+		conn, err := n.pool.Conn(peer.ID)
 		if err != nil {
 			continue
 		}
