@@ -26,6 +26,11 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `GET /api/v1/events?type=raft&limit=100` | `{"events":[Event]}`, newest first. Without `type`, all types except `request`. `limit` is at most 1000 |
 | `GET /api/v1/idempotency` | `{"counts":{"in_progress":0,"completed":0,"unknown":0},"open":[OpenRecord]}` |
 | `POST /api/v1/idempotency/resolve` | An operator settles an unknown record, see below |
+| `GET /api/v1/tasks?limit=100` | `{"tasks":[Task],"counts":{"running":1}}`, newest first; those that wait for a person come first. Without `input` and `result` |
+| `POST /api/v1/tasks` `{"agent","input","key","limits"}` | Starts an agent task. `201` with the task, `200` if the key repeats |
+| `GET /api/v1/tasks/{id}` | `{"task":Task,"steps":[Step]}` |
+| `POST /api/v1/tasks/{id}/cancel` | `204`; `409` if it has already ended otherwise |
+| `POST /api/v1/tasks/{id}/steps/{n}/decide` `{"hash","approve":bool}` | Allows or refuses a waiting step. `204`; `409` if it is not waiting or the request differs. Needs a login whenever a password is set |
 | `POST /api/v1/endpoint-checks` | Runs the F10 check, see below |
 | `GET`, `PUT`, `DELETE /api/v1/faults` | Fault switch. `404` unless `faults.enabled` |
 | `GET /api/v1/stream` | WebSocket feed |
@@ -85,6 +90,10 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 - `per_second` divides by the seconds each node covers. `p50_ms` and `p95_ms` are estimates from buckets, with an error of at most about 10 %, and null without requests. For a copy they are the time until the response starts, for `ingress` until it ends.
 
 `Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…}}`. `Event` is `events.Event`.
+
+`Task` and `Step` are `core.Task` and `core.Step`, plus `owner_name` on a task, the name of the owner's node. The turn's token is never shown. The body of a step's request and response is the text in `body`, or `body_base64` if it is not UTF-8. A step's request `path` and body and a task's `input` and `result` are shown in full: a person has to see what they approve.
+
+`GET /api/v1/session` has `decisions_need_login` as well: true on a loopback address when a password is set. `POST /api/v1/login` works there too. The WebSocket snapshot has `"tasks":[Task]`, as in the list, at most 100.
 
 `OpenRecord` is `{"service","method","path","key","state","attempt_id","owner_node","reason","hook_phase","retry_allowed","created_at","updated_at"}`. The key is shown masked (its first 4 characters, but at most half of it, and `…`). `open` holds at most 1000 records, those that need an operator first; `counts` always covers all.
 

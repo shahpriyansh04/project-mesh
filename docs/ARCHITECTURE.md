@@ -19,6 +19,7 @@
 | `internal/health` | Health checks of this node's copies | `config`, `state`, `events` |
 | `internal/proxy` | Ingress, dispatch, forwarding between nodes | `config`, `state`, `events` |
 | `internal/idempotency` | Duplicate protection and failure hooks | `config`, `state`, `events` |
+| `internal/tasks` | Agent tasks: start, run, steps, takeover, limits. See [AGENT_TASKS.md](AGENT_TASKS.md) | `config`, `state`, `events` |
 | `internal/traffic` | Counts requests per second, and gathers the counts of all nodes on demand | – |
 | `internal/endpointcheck` | F10 endpoint check | `state` |
 | `internal/control` | Control API, live feed, login, embedded dashboard | all of the above through interfaces it declares |

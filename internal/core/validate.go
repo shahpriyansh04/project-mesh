@@ -40,6 +40,25 @@ func (c ServiceCopy) Validate() error {
 	if !strings.HasPrefix(c.HealthPath, "/") {
 		return fmt.Errorf("%w: service %s: health path must start with /", ErrInvalid, c.Service)
 	}
+	if err := c.Agent.validate(); err != nil {
+		return fmt.Errorf("service %s: %w", c.Service, err)
+	}
+	return nil
+}
+
+func (a AgentSpec) validate() error {
+	switch {
+	case !a.Enabled && a != AgentSpec{}:
+		return fmt.Errorf("%w: limits are set but the service is not an agent", ErrInvalid)
+	case !a.Enabled:
+		return nil
+	case a.MaxSteps < 1 || a.MaxSteps > MaxTaskSteps:
+		return fmt.Errorf("%w: agent max_steps must be between 1 and %d", ErrInvalid, MaxTaskSteps)
+	case a.MaxTokens < 0:
+		return fmt.Errorf("%w: agent max_tokens must not be negative", ErrInvalid)
+	case a.MaxRuntimeSeconds < 1:
+		return fmt.Errorf("%w: agent max_runtime must be at least 1 s", ErrInvalid)
+	}
 	return nil
 }
 
@@ -61,6 +80,12 @@ func (r Rule) Validate() error {
 	}
 	if r.IdempotencyKey != KeyOptional && r.IdempotencyKey != KeyRequired {
 		return fmt.Errorf("%w: rule %q: idempotency_key must be optional or required", ErrInvalid, r.ID())
+	}
+	if r.TimeoutMS < 0 || r.TimeoutMS > MaxRuleTimeout.Milliseconds() {
+		return fmt.Errorf("%w: rule %q: timeout must be at most %s", ErrInvalid, r.ID(), MaxRuleTimeout)
+	}
+	if r.Approval != ApprovalNone && r.Approval != ApprovalRequired {
+		return fmt.Errorf("%w: rule %q: approval must be required or left out", ErrInvalid, r.ID())
 	}
 	for _, h := range []*Hook{r.Check, r.Notify} {
 		if h == nil {
