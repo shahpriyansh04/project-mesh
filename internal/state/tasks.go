@@ -175,6 +175,11 @@ func SplitStepPath(p string) (path, escaped, query string, err error) {
 	if uerr != nil || !utf8.ValidString(path) || !strings.HasPrefix(path, "/") {
 		return "", "", "", fmt.Errorf("%w: the path of a step must start with / and be valid", core.ErrInvalid)
 	}
+	// net/url sends a path with a character that needs an escape in its own
+	// spelling, in which "%2F" becomes "/". People approve what they are shown.
+	if (&url.URL{Path: path, RawPath: escaped}).EscapedPath() != escaped {
+		return "", "", "", fmt.Errorf("%w: the path of a step has a character that must be percent-encoded", core.ErrInvalid)
+	}
 	segments := strings.Split(path[1:], "/")
 	for i, s := range segments {
 		if s == "." || s == ".." || (s == "" && i < len(segments)-1) {

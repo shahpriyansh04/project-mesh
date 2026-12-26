@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -725,5 +726,24 @@ func TestLateWritesOfTheFirstAttemptChangeNothing(t *testing.T) {
 				t.Errorf("record changed from %+v to %+v", before, after)
 			}
 		})
+	}
+}
+
+func TestStepPathIsSentAsShown(t *testing.T) {
+	for _, p := range []string{"/a%2Fb{", `/a"b`, "/a|b", `/a\b`, "/a^b"} {
+		if _, _, _, err := SplitStepPath(p); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: err = %v, but it would be sent in another spelling", p, err)
+		}
+	}
+	for _, p := range []string{"/", "/a%2Fb", "/a%7Bb", "/a:b;c=1,(d)!$&'*+@[e]~", "/%C3%A9?q={\"x\"}|"} {
+		path, escaped, query, err := SplitStepPath(p)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		u := url.URL{Path: "/s" + path, RawPath: "/s" + escaped, RawQuery: query}
+		if got := u.RequestURI(); got != "/s"+p {
+			t.Errorf("%s is sent as %s", p, got)
+		}
 	}
 }
