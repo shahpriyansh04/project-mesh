@@ -1,6 +1,7 @@
 /** Figures about the requests of the last minute. */
 
 import type { MeshEvent, RequestInfo } from "./api.ts";
+import { formatCount } from "./format.ts";
 
 export const windowMs = 60_000;
 /** The feed keeps this many requests, which can be less than a minute of them. */
@@ -53,7 +54,32 @@ export function figuresOf(entries: Entry[], spanMs: number): Figures {
   };
 }
 
+/** Only none is 0%, and only all is 100%. */
 export function formatShare(share: number): string {
   const percent = share * 100;
-  return `${percent > 0 && percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`;
+  if (percent > 0 && percent < 0.1) return "<0.1%";
+  if (percent >= 99.5 && percent < 100) return ">99%";
+  return `${percent > 0 && percent < 9.95 ? percent.toFixed(1) : percent.toFixed(0)}%`;
+}
+
+/** The parts of one whole in whole percent, rounded so that they add up. */
+export function formatSplit(shares: number[]): string[] {
+  const percents = shares.map((share) => share * 100);
+  const whole = percents.map(Math.floor);
+  const left = Math.round(percents.reduce((a, b) => a + b, 0)) - whole.reduce((a, b) => a + b, 0);
+  // The largest remainders are rounded up.
+  const order = percents.map((percent, i) => ({ i, rest: percent % 1 })).sort((a, b) => b.rest - a.rest);
+  for (const { i } of order.slice(0, Math.max(0, left))) whole[i] = (whole[i] ?? 0) + 1;
+  return whole.map((percent, i) => {
+    const share = shares[i] ?? 0;
+    if (percent === 0 && share > 0) return "<1%";
+    return percent === 100 && share < 1 ? ">99%" : `${percent}%`;
+  });
+}
+
+/** Requests per second. Few requests must not look like none. */
+export function formatRate(perSecond: number): string {
+  if (perSecond === 0) return "0/s";
+  if (perSecond < 0.1) return "<0.1/s";
+  return `${perSecond < 9.95 ? perSecond.toFixed(1) : formatCount(Math.round(perSecond))}/s`;
 }

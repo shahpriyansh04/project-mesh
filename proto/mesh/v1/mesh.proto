@@ -241,3 +241,39 @@ message InFlightRequest {}
 message InFlightResponse {
   int64 requests = 1;
 }
+
+// TrafficService lets a node read what another node has counted. It is asked
+// only while somebody looks at the traffic. Implemented by internal/traffic.
+service TrafficService {
+  // Report returns the requests of the last seconds, counted by the callee.
+  rpc Report(ReportRequest) returns (ReportResponse);
+}
+
+message ReportRequest {
+  // Seconds to look back, from 1 to 60. The current second is left out.
+  int32 window_seconds = 1;
+}
+
+message ReportResponse {
+  // Seconds the counts really cover: less than asked for after a start.
+  int32 covered_seconds = 1;
+  // Requests from clients that entered the mesh through the callee.
+  TrafficSeries ingress = 2;
+  // Repeats answered from a saved response; part of ingress.
+  uint64 replayed = 3;
+  // Requests the callee sent to copies, on any node. A retry counts again.
+  repeated CopyTraffic copies = 4;
+}
+
+message TrafficSeries {
+  uint64 requests = 1;
+  uint64 failed = 2;
+  // Requests per latency bucket. The bounds are fixed in internal/traffic and
+  // must not change between versions; trailing empty buckets are left out.
+  repeated uint64 latency_buckets = 3;
+}
+
+message CopyTraffic {
+  string copy_id = 1;
+  TrafficSeries series = 2;
+}

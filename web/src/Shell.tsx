@@ -18,6 +18,7 @@ import { EndpointCheckView } from "./views/EndpointCheck.tsx";
 import { EventsView } from "./views/Events.tsx";
 import { FaultsView } from "./views/Faults.tsx";
 import { IdempotencyView } from "./views/Idempotency.tsx";
+import { MapView } from "./views/Map.tsx";
 import { OverviewView } from "./views/Overview.tsx";
 import { RequestsView } from "./views/Requests.tsx";
 import { RulesView } from "./views/Rules.tsx";
@@ -35,7 +36,14 @@ interface Section {
   routes: [Route, ...Route[]];
 }
 
-const overview: Section = { title: "Overview", icon: "overview", routes: [{ path: "", title: "Overview", view: OverviewView }] };
+const overview: Section = {
+  title: "Overview",
+  icon: "overview",
+  routes: [
+    { path: "", title: "Overview", view: OverviewView },
+    { path: "map", title: "Map", view: MapView },
+  ],
+};
 const sections: Section[] = [
   overview,
   {
@@ -160,7 +168,7 @@ function useTimedNotice(): [string, (text: string) => void] {
 interface BannerProps {
   state: FeedState;
   onReconnect: () => void;
-  /** The overview says in its headline that there is no leader. */
+  /** The pages of the overview say in their headline that there is no leader. */
   overview: boolean;
 }
 

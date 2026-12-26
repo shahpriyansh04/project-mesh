@@ -157,6 +157,33 @@ export interface FaultRule {
   delay_ms: number;
 }
 
+/** Counted by the nodes, not taken from the sampled feed. */
+export interface Counts {
+  requests: number;
+  per_second: number;
+  failed: number;
+  /** Null without requests. */
+  p50_ms: number | null;
+  p95_ms: number | null;
+}
+
+export interface EntryCounts extends Counts {
+  replayed: number;
+}
+
+export interface MeshTraffic {
+  window_seconds: number;
+  /** The counts of a node that did not report are missing everywhere. */
+  nodes: { node_id: string; reported: boolean; covered_seconds: number; last_report: string | null }[];
+  ingress: EntryCounts;
+  entries: (EntryCounts & { node_id: string })[];
+  /** share is the part of the requests sent to that service, or null if there were none. */
+  copies: (Counts & { copy_id: string; service: string; node_id: string; share: number | null })[];
+  links: { from: string; to: string; requests: number; per_second: number; failed: number }[];
+}
+
+export type TrafficWindow = 10 | 60;
+
 export interface Snapshot {
   status: Status;
   nodes: MeshNode[];
@@ -263,6 +290,7 @@ export const api = {
   putRule: (rule: Rule) => run("PUT", "/rules", JSON.stringify(rule)),
   removeRule: (id: string) => run("DELETE", `/rules?id=${query(id)}`),
   config: async () => (await send("GET", "/config")).text(),
+  traffic: (window: TrafficWindow) => get<MeshTraffic>(`/traffic?window=${window}`),
   requests: async (limit: number) => (await get<{ events: MeshEvent[] }>(`/requests?limit=${limit}`)).events,
   events: async (limit: number) => (await get<{ events: MeshEvent[] }>(`/events?limit=${limit}`)).events,
   idempotency: () => get<Idempotency>("/idempotency"),

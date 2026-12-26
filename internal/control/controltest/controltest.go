@@ -17,6 +17,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 // Consensus applies every command at once to a local store.
@@ -123,6 +124,7 @@ type Mesh struct {
 	Membership *Membership
 	Events     *events.Bus
 	Faults     *fault.Switch
+	Traffic    *Traffic
 	// Config is what ConfigYAML returns.
 	Config []byte
 	// DrainTime is how long RemoveNode takes.
@@ -148,6 +150,7 @@ func NewMesh(ctx context.Context, id core.NodeID, name string) (*Mesh, error) {
 		Store: store, Client: state.NewClient(consensus, time.Now), Consensus: consensus,
 		Membership: &Membership{members: map[core.NodeID]core.Member{}, healthy: map[core.CopyID]bool{}},
 		Events:     events.NewBus(events.DefaultOptions()), Faults: fault.NewSwitch(),
+		Traffic: &Traffic{Now: time.Now, recorders: map[core.NodeID]*traffic.Recorder{}},
 		CheckEndpoint: func(context.Context, string, []control.CheckStep) (control.CheckResult, error) {
 			return control.CheckResult{Consistent: true}, nil
 		},
@@ -205,11 +208,15 @@ func (m *Mesh) AddUnknown(ctx context.Context, key core.RecordKey, attemptID str
 func (m *Mesh) Options(listen string) control.Options {
 	st := m.Consensus.Status()
 	self, _ := m.Store.Node(st.ID)
+	collector := traffic.NewCollector(traffic.CollectorOptions{
+		NodeID: self.ID, Recorder: m.Traffic.Recorder(self.ID), Registry: m.Store,
+		Membership: m.Membership, Peers: m.Traffic, Logger: slog.New(slog.DiscardHandler), Now: time.Now,
+	})
 	return control.Options{
 		NodeID: self.ID, NodeName: self.Name, Version: self.Version,
 		Listen: listen, Advertise: "192.168.1.10", TargetVoters: 3,
 		Consensus: m.Consensus, Membership: m.Membership, Store: m.Store, Client: m.Client,
-		Events: m.Events, Cluster: m, Resolver: m, Config: m, Faults: m.Faults,
+		Events: m.Events, Cluster: m, Resolver: m, Config: m, Faults: m.Faults, Traffic: collector,
 		CheckEndpoint: func(ctx context.Context, service string, steps []control.CheckStep) (control.CheckResult, error) {
 			return m.CheckEndpoint(ctx, service, steps)
 		},

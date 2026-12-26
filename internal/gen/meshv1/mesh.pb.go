@@ -2007,6 +2007,237 @@ func (x *InFlightResponse) GetRequests() int64 {
 	return 0
 }
 
+type ReportRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Seconds to look back, from 1 to 60. The current second is left out.
+	WindowSeconds int32 `protobuf:"varint,1,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRequest) Reset() {
+	*x = ReportRequest{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRequest) ProtoMessage() {}
+
+func (x *ReportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
+func (*ReportRequest) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ReportRequest) GetWindowSeconds() int32 {
+	if x != nil {
+		return x.WindowSeconds
+	}
+	return 0
+}
+
+type ReportResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Seconds the counts really cover: less than asked for after a start.
+	CoveredSeconds int32 `protobuf:"varint,1,opt,name=covered_seconds,json=coveredSeconds,proto3" json:"covered_seconds,omitempty"`
+	// Requests from clients that entered the mesh through the callee.
+	Ingress *TrafficSeries `protobuf:"bytes,2,opt,name=ingress,proto3" json:"ingress,omitempty"`
+	// Repeats answered from a saved response; part of ingress.
+	Replayed uint64 `protobuf:"varint,3,opt,name=replayed,proto3" json:"replayed,omitempty"`
+	// Requests the callee sent to copies, on any node. A retry counts again.
+	Copies        []*CopyTraffic `protobuf:"bytes,4,rep,name=copies,proto3" json:"copies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportResponse) Reset() {
+	*x = ReportResponse{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportResponse) ProtoMessage() {}
+
+func (x *ReportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
+func (*ReportResponse) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ReportResponse) GetCoveredSeconds() int32 {
+	if x != nil {
+		return x.CoveredSeconds
+	}
+	return 0
+}
+
+func (x *ReportResponse) GetIngress() *TrafficSeries {
+	if x != nil {
+		return x.Ingress
+	}
+	return nil
+}
+
+func (x *ReportResponse) GetReplayed() uint64 {
+	if x != nil {
+		return x.Replayed
+	}
+	return 0
+}
+
+func (x *ReportResponse) GetCopies() []*CopyTraffic {
+	if x != nil {
+		return x.Copies
+	}
+	return nil
+}
+
+type TrafficSeries struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Requests uint64                 `protobuf:"varint,1,opt,name=requests,proto3" json:"requests,omitempty"`
+	Failed   uint64                 `protobuf:"varint,2,opt,name=failed,proto3" json:"failed,omitempty"`
+	// Requests per latency bucket. The bounds are fixed in internal/traffic and
+	// must not change between versions; trailing empty buckets are left out.
+	LatencyBuckets []uint64 `protobuf:"varint,3,rep,packed,name=latency_buckets,json=latencyBuckets,proto3" json:"latency_buckets,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TrafficSeries) Reset() {
+	*x = TrafficSeries{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrafficSeries) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrafficSeries) ProtoMessage() {}
+
+func (x *TrafficSeries) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrafficSeries.ProtoReflect.Descriptor instead.
+func (*TrafficSeries) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *TrafficSeries) GetRequests() uint64 {
+	if x != nil {
+		return x.Requests
+	}
+	return 0
+}
+
+func (x *TrafficSeries) GetFailed() uint64 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *TrafficSeries) GetLatencyBuckets() []uint64 {
+	if x != nil {
+		return x.LatencyBuckets
+	}
+	return nil
+}
+
+type CopyTraffic struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CopyId        string                 `protobuf:"bytes,1,opt,name=copy_id,json=copyId,proto3" json:"copy_id,omitempty"`
+	Series        *TrafficSeries         `protobuf:"bytes,2,opt,name=series,proto3" json:"series,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyTraffic) Reset() {
+	*x = CopyTraffic{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyTraffic) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyTraffic) ProtoMessage() {}
+
+func (x *CopyTraffic) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyTraffic.ProtoReflect.Descriptor instead.
+func (*CopyTraffic) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *CopyTraffic) GetCopyId() string {
+	if x != nil {
+		return x.CopyId
+	}
+	return ""
+}
+
+func (x *CopyTraffic) GetSeries() *TrafficSeries {
+	if x != nil {
+		return x.Series
+	}
+	return nil
+}
+
 var File_mesh_v1_mesh_proto protoreflect.FileDescriptor
 
 const file_mesh_v1_mesh_proto_rawDesc = "" +
@@ -2136,7 +2367,21 @@ const file_mesh_v1_mesh_proto_rawDesc = "" +
 	"\x10AnnounceResponse\"\x11\n" +
 	"\x0fInFlightRequest\".\n" +
 	"\x10InFlightResponse\x12\x1a\n" +
-	"\brequests\x18\x01 \x01(\x03R\brequests*k\n" +
+	"\brequests\x18\x01 \x01(\x03R\brequests\"6\n" +
+	"\rReportRequest\x12%\n" +
+	"\x0ewindow_seconds\x18\x01 \x01(\x05R\rwindowSeconds\"\xb5\x01\n" +
+	"\x0eReportResponse\x12'\n" +
+	"\x0fcovered_seconds\x18\x01 \x01(\x05R\x0ecoveredSeconds\x120\n" +
+	"\aingress\x18\x02 \x01(\v2\x16.mesh.v1.TrafficSeriesR\aingress\x12\x1a\n" +
+	"\breplayed\x18\x03 \x01(\x04R\breplayed\x12,\n" +
+	"\x06copies\x18\x04 \x03(\v2\x14.mesh.v1.CopyTrafficR\x06copies\"l\n" +
+	"\rTrafficSeries\x12\x1a\n" +
+	"\brequests\x18\x01 \x01(\x04R\brequests\x12\x16\n" +
+	"\x06failed\x18\x02 \x01(\x04R\x06failed\x12'\n" +
+	"\x0flatency_buckets\x18\x03 \x03(\x04R\x0elatencyBuckets\"V\n" +
+	"\vCopyTraffic\x12\x17\n" +
+	"\acopy_id\x18\x01 \x01(\tR\x06copyId\x12.\n" +
+	"\x06series\x18\x02 \x01(\v2\x16.mesh.v1.TrafficSeriesR\x06series*k\n" +
 	"\tEntryType\x12\x1a\n" +
 	"\x16ENTRY_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENTRY_TYPE_COMMAND\x10\x01\x12\x13\n" +
@@ -2162,7 +2407,9 @@ const file_mesh_v1_mesh_proto_rawDesc = "" +
 	"\n" +
 	"RemoveNode\x12\x1a.mesh.v1.RemoveNodeRequest\x1a\x1b.mesh.v1.RemoveNodeResponse\x12?\n" +
 	"\bAnnounce\x12\x18.mesh.v1.AnnounceRequest\x1a\x19.mesh.v1.AnnounceResponse\x12?\n" +
-	"\bInFlight\x12\x18.mesh.v1.InFlightRequest\x1a\x19.mesh.v1.InFlightResponseBCZAgithub.com/shahpriyansh04/project-mesh/internal/gen/meshv1;meshv1b\x06proto3"
+	"\bInFlight\x12\x18.mesh.v1.InFlightRequest\x1a\x19.mesh.v1.InFlightResponse2K\n" +
+	"\x0eTrafficService\x129\n" +
+	"\x06Report\x12\x16.mesh.v1.ReportRequest\x1a\x17.mesh.v1.ReportResponseBCZAgithub.com/shahpriyansh04/project-mesh/internal/gen/meshv1;meshv1b\x06proto3"
 
 var (
 	file_mesh_v1_mesh_proto_rawDescOnce sync.Once
@@ -2177,7 +2424,7 @@ func file_mesh_v1_mesh_proto_rawDescGZIP() []byte {
 }
 
 var file_mesh_v1_mesh_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_mesh_v1_mesh_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_mesh_v1_mesh_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_mesh_v1_mesh_proto_goTypes = []any{
 	(EntryType)(0),                  // 0: mesh.v1.EntryType
 	(ProposeStatus)(0),              // 1: mesh.v1.ProposeStatus
@@ -2212,6 +2459,10 @@ var file_mesh_v1_mesh_proto_goTypes = []any{
 	(*AnnounceResponse)(nil),        // 30: mesh.v1.AnnounceResponse
 	(*InFlightRequest)(nil),         // 31: mesh.v1.InFlightRequest
 	(*InFlightResponse)(nil),        // 32: mesh.v1.InFlightResponse
+	(*ReportRequest)(nil),           // 33: mesh.v1.ReportRequest
+	(*ReportResponse)(nil),          // 34: mesh.v1.ReportResponse
+	(*TrafficSeries)(nil),           // 35: mesh.v1.TrafficSeries
+	(*CopyTraffic)(nil),             // 36: mesh.v1.CopyTraffic
 }
 var file_mesh_v1_mesh_proto_depIdxs = []int32{
 	0,  // 0: mesh.v1.Entry.type:type_name -> mesh.v1.EntryType
@@ -2226,33 +2477,38 @@ var file_mesh_v1_mesh_proto_depIdxs = []int32{
 	21, // 9: mesh.v1.ForwardResponse.head:type_name -> mesh.v1.ForwardResponseHead
 	22, // 10: mesh.v1.ForwardResponse.failure:type_name -> mesh.v1.ForwardFailure
 	26, // 11: mesh.v1.JoinResponse.peers:type_name -> mesh.v1.Peer
-	2,  // 12: mesh.v1.RaftService.RequestVote:input_type -> mesh.v1.RequestVoteRequest
-	7,  // 13: mesh.v1.RaftService.AppendEntries:input_type -> mesh.v1.AppendEntriesRequest
-	10, // 14: mesh.v1.RaftService.InstallSnapshot:input_type -> mesh.v1.InstallSnapshotRequest
-	12, // 15: mesh.v1.RaftService.TimeoutNow:input_type -> mesh.v1.TimeoutNowRequest
-	14, // 16: mesh.v1.RaftService.Propose:input_type -> mesh.v1.ProposeRequest
-	16, // 17: mesh.v1.RaftService.ReadIndex:input_type -> mesh.v1.ReadIndexRequest
-	20, // 18: mesh.v1.ForwardService.Forward:input_type -> mesh.v1.ForwardRequest
-	24, // 19: mesh.v1.ClusterService.Join:input_type -> mesh.v1.JoinRequest
-	27, // 20: mesh.v1.ClusterService.RemoveNode:input_type -> mesh.v1.RemoveNodeRequest
-	29, // 21: mesh.v1.ClusterService.Announce:input_type -> mesh.v1.AnnounceRequest
-	31, // 22: mesh.v1.ClusterService.InFlight:input_type -> mesh.v1.InFlightRequest
-	3,  // 23: mesh.v1.RaftService.RequestVote:output_type -> mesh.v1.RequestVoteResponse
-	8,  // 24: mesh.v1.RaftService.AppendEntries:output_type -> mesh.v1.AppendEntriesResponse
-	11, // 25: mesh.v1.RaftService.InstallSnapshot:output_type -> mesh.v1.InstallSnapshotResponse
-	13, // 26: mesh.v1.RaftService.TimeoutNow:output_type -> mesh.v1.TimeoutNowResponse
-	15, // 27: mesh.v1.RaftService.Propose:output_type -> mesh.v1.ProposeResponse
-	17, // 28: mesh.v1.RaftService.ReadIndex:output_type -> mesh.v1.ReadIndexResponse
-	23, // 29: mesh.v1.ForwardService.Forward:output_type -> mesh.v1.ForwardResponse
-	25, // 30: mesh.v1.ClusterService.Join:output_type -> mesh.v1.JoinResponse
-	28, // 31: mesh.v1.ClusterService.RemoveNode:output_type -> mesh.v1.RemoveNodeResponse
-	30, // 32: mesh.v1.ClusterService.Announce:output_type -> mesh.v1.AnnounceResponse
-	32, // 33: mesh.v1.ClusterService.InFlight:output_type -> mesh.v1.InFlightResponse
-	23, // [23:34] is the sub-list for method output_type
-	12, // [12:23] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	35, // 12: mesh.v1.ReportResponse.ingress:type_name -> mesh.v1.TrafficSeries
+	36, // 13: mesh.v1.ReportResponse.copies:type_name -> mesh.v1.CopyTraffic
+	35, // 14: mesh.v1.CopyTraffic.series:type_name -> mesh.v1.TrafficSeries
+	2,  // 15: mesh.v1.RaftService.RequestVote:input_type -> mesh.v1.RequestVoteRequest
+	7,  // 16: mesh.v1.RaftService.AppendEntries:input_type -> mesh.v1.AppendEntriesRequest
+	10, // 17: mesh.v1.RaftService.InstallSnapshot:input_type -> mesh.v1.InstallSnapshotRequest
+	12, // 18: mesh.v1.RaftService.TimeoutNow:input_type -> mesh.v1.TimeoutNowRequest
+	14, // 19: mesh.v1.RaftService.Propose:input_type -> mesh.v1.ProposeRequest
+	16, // 20: mesh.v1.RaftService.ReadIndex:input_type -> mesh.v1.ReadIndexRequest
+	20, // 21: mesh.v1.ForwardService.Forward:input_type -> mesh.v1.ForwardRequest
+	24, // 22: mesh.v1.ClusterService.Join:input_type -> mesh.v1.JoinRequest
+	27, // 23: mesh.v1.ClusterService.RemoveNode:input_type -> mesh.v1.RemoveNodeRequest
+	29, // 24: mesh.v1.ClusterService.Announce:input_type -> mesh.v1.AnnounceRequest
+	31, // 25: mesh.v1.ClusterService.InFlight:input_type -> mesh.v1.InFlightRequest
+	33, // 26: mesh.v1.TrafficService.Report:input_type -> mesh.v1.ReportRequest
+	3,  // 27: mesh.v1.RaftService.RequestVote:output_type -> mesh.v1.RequestVoteResponse
+	8,  // 28: mesh.v1.RaftService.AppendEntries:output_type -> mesh.v1.AppendEntriesResponse
+	11, // 29: mesh.v1.RaftService.InstallSnapshot:output_type -> mesh.v1.InstallSnapshotResponse
+	13, // 30: mesh.v1.RaftService.TimeoutNow:output_type -> mesh.v1.TimeoutNowResponse
+	15, // 31: mesh.v1.RaftService.Propose:output_type -> mesh.v1.ProposeResponse
+	17, // 32: mesh.v1.RaftService.ReadIndex:output_type -> mesh.v1.ReadIndexResponse
+	23, // 33: mesh.v1.ForwardService.Forward:output_type -> mesh.v1.ForwardResponse
+	25, // 34: mesh.v1.ClusterService.Join:output_type -> mesh.v1.JoinResponse
+	28, // 35: mesh.v1.ClusterService.RemoveNode:output_type -> mesh.v1.RemoveNodeResponse
+	30, // 36: mesh.v1.ClusterService.Announce:output_type -> mesh.v1.AnnounceResponse
+	32, // 37: mesh.v1.ClusterService.InFlight:output_type -> mesh.v1.InFlightResponse
+	34, // 38: mesh.v1.TrafficService.Report:output_type -> mesh.v1.ReportResponse
+	27, // [27:39] is the sub-list for method output_type
+	15, // [15:27] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_mesh_v1_mesh_proto_init() }
@@ -2275,9 +2531,9 @@ func file_mesh_v1_mesh_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mesh_v1_mesh_proto_rawDesc), len(file_mesh_v1_mesh_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   31,
+			NumMessages:   35,
 			NumExtensions: 0,
-			NumServices:   3,
+			NumServices:   4,
 		},
 		GoTypes:           file_mesh_v1_mesh_proto_goTypes,
 		DependencyIndexes: file_mesh_v1_mesh_proto_depIdxs,

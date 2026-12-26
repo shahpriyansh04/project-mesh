@@ -51,6 +51,7 @@ Three steps: ground, panel, raised control. Panels have a hairline edge and a so
 - **Rail:** four sections. Further pages of a section are tabs. Below 860px it becomes a top bar.
 - **Request chart (`RequestField`):** one dot per request over the last 60 seconds, response time on a logarithmic scale from 0.1 ms to 1 s. A dashed line and a tint mark when a machine stopped answering.
 - **What runs where:** services against machines as columns up to five machines, as a list of copies beyond that. A row opens to its copies and their actions.
+- **Map:** each machine with its copies, and the counted requests between them. Up to five machines stand in fixed places with a line for each direction: thicker for more, dots that move only where requests can still go, red with a count once most fail. The lines go around the machines, never through them. More machines become tiles without lines. Beside it, a bar per service shows the share of its requests that each copy got; a striped part went to a copy that is down. A machine that does not report shows "No figures", and the page names it. One that has counted for less than the window, as after a restart, is named beside the switch in quiet text. Without current numbers there is a dash, never the last ones.
 - **Buttons:** one filled blue button per view at most. Destructive actions are red only in the dialog that confirms them.
 
 ## Terminal
@@ -60,6 +61,6 @@ Three steps: ground, panel, raised control. Panels have a hairline edge and a so
 ## Do's and Don'ts
 
 - Say "machine", "answering" and "down". Keep protocol words such as term or snapshot for the details.
-- Say what a figure covers. The requests are those that entered through one machine, and are sampled under load.
-- Motion only shows state: the chart slides with time, a chevron turns. All of it stops for reduced motion.
+- Say what a figure covers. On the overview the requests are those that entered through one machine, and are sampled under load. On the map they are counted, on all machines that report. A share of requests is not CPU load.
+- Motion only shows state: the chart slides with time, dots on the map follow the requests, a chevron turns. All of it stops for reduced motion.
 - No smoothed area charts, no grid of equal metric cards, no gradient text.
