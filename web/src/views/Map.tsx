@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TrafficWindow } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { assess, listed } from "../health.ts";
 import { useMesh } from "../mesh.ts";
-import { buildMap, litMachines, validSelection, type MissingMachine, type Selection } from "../meshmap.ts";
+import { buildMap, litMachines, validSelection, type MissingMachine, type MeshMap, type PartialMachine, type Selection } from "../meshmap.ts";
 import { useMeshTraffic } from "../meshtraffic.ts";
 import { Mark } from "../ui/Mark.tsx";
 import { Failure } from "../ui/States.tsx";
@@ -32,7 +32,15 @@ export function MapView() {
     setWanted((old) => (JSON.stringify(old) === JSON.stringify(next) ? null : next));
     if (next?.kind === "copy") setPinned(next.service);
   }, []);
-  const clear = useCallback(() => setWanted(null), []);
+  const page = useRef<HTMLDivElement>(null);
+  const clear = useCallback(() => {
+    // The panel disappears together with the focus in it, so that goes back to what opened the panel.
+    const active = document.activeElement;
+    if (active === document.body || active?.closest(".map-details")) {
+      page.current?.querySelector<HTMLElement>(".map-canvas [aria-pressed='true']")?.focus();
+    }
+    setWanted(null);
+  }, []);
 
   useEffect(() => {
     if (!selection) return undefined;
@@ -66,17 +74,18 @@ export function MapView() {
               {seconds} s
             </button>
           ))}
+          <Coverage map={map} window={window} />
         </div>
       </section>
 
       {live && <Failure error={error} onRetry={() => void reload()} />}
       <div className="map-numbers">
-        <MapReadings traffic={traffic} window={window} waiting={live && !error ? "counting…" : "not known now"} />
+        <MapReadings traffic={map.coveredSeconds > 0 ? traffic : null} seconds={map.coveredSeconds} waiting={live && !error ? "counting…" : "not known now"} />
         <Missing machines={map.missing} />
       </div>
 
-      <div className="map-page">
-        <MapCanvas map={map} selection={selection} lit={lit} window={window} counted={traffic !== null} onSelect={select} />
+      <div className="map-page" ref={page}>
+        <MapCanvas map={map} selection={selection} lit={lit} window={window} onSelect={select} />
         <div className="map-side">
           <MapDetails map={map} selection={selection} window={window} onClose={clear} />
           <LoadShare key={pinned} services={map.services} selection={selection} pinned={pinned} onSelect={select} />
@@ -84,6 +93,20 @@ export function MapView() {
       </div>
     </>
   );
+}
+
+/** Normal after a restart, so it only explains the numbers. */
+function Coverage({ map: { coveredSeconds, partial }, window }: { map: MeshMap; window: TrafficWindow }) {
+  if (coveredSeconds === 0 || partial.length === 0) return null;
+  const text = coverageText(partial, window);
+  return <p title={text}>{text}</p>;
+}
+
+function coverageText(machines: PartialMachine[], window: TrafficWindow): string {
+  const names = listed(machines.map((m) => m.name));
+  const [first] = machines;
+  if (machines.length > 1 || !first) return `${names} have counted for less than ${window} s`;
+  return first.seconds > 0 ? `${names} has counted for only ${first.seconds} s` : `${names} has just started to count`;
 }
 
 function Missing({ machines }: { machines: MissingMachine[] }) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildMap, litMachines, machineState, shownCopies, validSelection } from "./meshmap.ts";
-import { makeCopy, makeNode, makeSnapshot, makeTraffic } from "./testdata.ts";
+import { makeCopy, makeCovered, makeNode, makeSnapshot, makeTraffic } from "./testdata.ts";
 
 const { nodes } = makeSnapshot();
 const services = [
@@ -53,6 +53,27 @@ describe("buildMap", () => {
     expect(waiting.machines.map((m) => [m.figures, m.handled])).toEqual(Array(3).fill(["waiting", null]));
     expect(waiting.services[0]?.requests).toBeNull();
     expect(waiting.missing).toEqual([]);
+  });
+
+  it("does not take a machine that has not counted yet for one without requests", () => {
+    const some = buildMap(nodes, services, makeTraffic(makeCovered(10, 0, 4)));
+    expect(some.machines.map((m) => [m.figures, m.handled === null])).toEqual([["known", false], ["waiting", true], ["known", false]]);
+    expect(some.partial).toEqual([{ name: "laptop-b", seconds: 0 }, { name: "laptop-c", seconds: 4 }]);
+    expect(some.missing).toEqual([]);
+    expect(some.coveredSeconds).toBe(10);
+
+    const none = buildMap(nodes, services, makeTraffic(makeCovered(0, 0, 0)));
+    expect(none.coveredSeconds).toBe(0);
+    expect(none.links).toEqual([]);
+    expect(none.services[0]?.requests).toBeNull();
+  });
+
+  it("still names a machine that does not report while the others start to count", () => {
+    const traffic = makeTraffic();
+    const starting = { ...traffic, nodes: traffic.nodes.map((n) => ({ ...n, covered_seconds: 0 })) };
+    const early = buildMap(nodes, services, starting);
+    expect(early.machines.map((m) => m.figures)).toEqual(["waiting", "waiting", "none"]);
+    expect(early.missing.map((m) => m.name)).toEqual(["laptop-c"]);
   });
 
   it("has no share without requests", () => {

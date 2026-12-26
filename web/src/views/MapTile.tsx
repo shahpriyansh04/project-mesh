@@ -45,10 +45,15 @@ export function MapTile({ machine, busiest, selection, dim, flow, onSelect }: Pr
       <div className="tile-figures">
         {figures === "none" ? (
           <p>No figures</p>
+        ) : figures === "waiting" ? (
+          <p>
+            Handles <b>–</b>
+            <span className="soft">– enters here</span>
+          </p>
         ) : (
           <p>
             Handles <b>{handled ? formatRate(handled.perSecond) : "–"}</b>
-            <span className="soft">{flow || `${entry ? formatRate(entry.per_second) : figures === "known" ? "0/s" : "–"} enters here`}</span>
+            <span className="soft">{flow || `${formatRate(entry?.per_second ?? 0)} enters here`}</span>
           </p>
         )}
         <div className="meter" aria-hidden="true">
