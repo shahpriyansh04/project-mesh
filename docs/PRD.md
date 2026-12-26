@@ -205,7 +205,7 @@ Numbers here are proposed defaults and can be changed in config.
 - An agent must therefore take the same steps in the same order. Anything that can differ, such as a model’s answer, the time or a random number, must come from a step. A step that differs from the saved one stops the task with an error.
 - The idempotency record of a step is kept as long as its task, not only for 24 hours.
 - An endpoint rule can raise the time limit of a call to up to 10 minutes, because a model can need longer than the usual 30 seconds.
-- An endpoint rule can mark an endpoint as safe to repeat, such as a model without side effects. If the outcome of a step is unknown there, the mesh sends the call again instead of asking hooks or a person.
+- An endpoint rule can mark an endpoint as safe to repeat, such as a model without side effects. `GET` steps always count as safe. If the outcome of a step is unknown there, the mesh sends the call again instead of asking hooks or a person.
 - Results are limited to 256 KB per step, also the final one, and 8 MB per task. A larger result is recorded as done without its content, and the agent is told so.
 - Finished tasks are kept for 24 hours.
 
@@ -224,7 +224,7 @@ Numbers here are proposed defaults and can be changed in config.
 - The GUI shows the exact request to the person who decides. A task’s input and final result can be opened too. These are the only exceptions to the rule in F7 that bodies are never shown.
 - An approval is valid for one step and one exact request, and is used once.
 - A refusal is returned to the agent as the result of the step, so it can choose another way. Without a decision within 24 hours the step counts as refused.
-- If a dashboard password is set, decisions need a login on localhost too. Without a password, any program on that machine could approve its own request; the GUI says so.
+- If a dashboard password is set, decisions need a login on localhost too. Without a password, any program on that machine could approve its own request; the GUI says so. A rule change that weakens an approval needs the same login. A program that can edit `mesh.yaml` can still change rules, so this guards against mistakes, not against malware.
 
 ### F16 Limits and cancelling
 

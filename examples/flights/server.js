@@ -1,7 +1,7 @@
 // A tool that lists flights. The same question always has the same answer.
 
 import { createHash } from 'node:crypto';
-import { callNode, HttpError, reply, serve } from './join.js';
+import { HttpError, reply, serve } from './join.js';
 
 const DEPARTURES = ['07:15', '12:40', '18:05'];
 
@@ -20,12 +20,4 @@ const routes = {
   },
 };
 
-// Asking twice does no harm, so the mesh may repeat a lost request by itself.
-await serve('flights', 9501, routes, () =>
-  callNode('PUT', '/api/v1/rules', {
-    method: 'GET',
-    path: '/flights',
-    idempotency_key: 'optional',
-    repeatable: true,
-  }),
-);
+await serve('flights', 9501, routes);

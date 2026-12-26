@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { api } from "./api.ts";
+import { api, type Session } from "./api.ts";
 import { Feed, useFeed, type FeedState } from "./feed.ts";
 import { formatClock, needsOperator, plural, quorumOf } from "./format.ts";
 import { assess } from "./health.ts";
 import { useNow, useResource } from "./hooks.ts";
 import { MeshContext } from "./mesh.ts";
+import { waitingCount } from "./tasks.ts";
 import { useRoute } from "./router.ts";
 import { useTheme, type Theme } from "./theme.ts";
 import { Go } from "./ui/Go.tsx";
@@ -22,6 +23,7 @@ import { MapView } from "./views/Map.tsx";
 import { OverviewView } from "./views/Overview.tsx";
 import { RequestsView } from "./views/Requests.tsx";
 import { RulesView } from "./views/Rules.tsx";
+import { TasksView } from "./views/Tasks.tsx";
 
 interface Route {
   path: string;
@@ -46,6 +48,7 @@ const overview: Section = {
 };
 const sections: Section[] = [
   overview,
+  { title: "Tasks", icon: "tasks", routes: [{ path: "tasks", title: "Agent tasks", view: TasksView }] },
   {
     title: "Traffic",
     icon: "traffic",
@@ -73,7 +76,13 @@ function sectionsFor(faults: boolean): Section[] {
   return sections.map((s) => (s.title === "Settings" ? { ...s, routes: [...s.routes, faultsRoute] } : s));
 }
 
-export function Shell({ onLogout }: { onLogout?: () => void }) {
+interface ShellProps {
+  session: Session;
+  reloadSession: () => Promise<void>;
+  onLogout?: () => void;
+}
+
+export function Shell({ session, reloadSession, onLogout }: ShellProps) {
   const [feed] = useState(() => new Feed());
   const state = useFeed(feed);
   const idempotency = useResource(api.idempotency, idempotencyInterval);
@@ -97,6 +106,8 @@ export function Shell({ onLogout }: { onLogout?: () => void }) {
 
   const tone = snapshot && state.connection === "live" ? assess(snapshot, idempotency.data?.open ?? []).tone : "idle";
   const unclear = idempotency.data?.open.filter(needsOperator).length ?? 0;
+  /** What each section has for a person to decide. */
+  const todo: Record<string, number> = { Protection: unclear, Tasks: snapshot ? waitingCount(snapshot.task_counts) : 0 };
 
   return (
     <NoticeContext value={notify}>
@@ -113,9 +124,9 @@ export function Shell({ onLogout }: { onLogout?: () => void }) {
                   <Go to={s.routes[0].path} current={s === section ? "page" : undefined}>
                     <Icon name={s.icon} />
                     <span>{s.title}</span>
-                    {s.title === "Protection" && unclear > 0 && (
+                    {(todo[s.title] ?? 0) > 0 && (
                       <small>
-                        {unclear} <span className="hidden">to decide</span>
+                        {todo[s.title]} <span className="hidden">to decide</span>
                       </small>
                     )}
                   </Go>
@@ -138,7 +149,7 @@ export function Shell({ onLogout }: { onLogout?: () => void }) {
           )}
           <main id="content" tabIndex={-1}>
             {snapshot ? (
-              <MeshContext value={{ ...snapshot, feed: state, idempotency }}>
+              <MeshContext value={{ ...snapshot, feed: state, idempotency, session, reloadSession }}>
                 <route.view />
               </MeshContext>
             ) : (

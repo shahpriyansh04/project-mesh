@@ -126,7 +126,7 @@ until_true 60 "starting the services" /api/v1/services \
 
 echo "2. Starting a task"
 task=$(curl -sS --fail --max-time 10 http://127.0.0.1:28081/_mesh/tasks -H 'Content-Type: application/json' \
-  -d '{"agent":"trip","input":{"from":"Berlin","to":"Lisbon","passenger":"Ada"}}' | json '(d.task ?? d).id')
+  -d '{"agent":"trip","input":{"from":"Berlin","to":"Lisbon","passenger":"Ada"}}' | json d.id)
 path=/api/v1/tasks/$task
 until_true 60 "the way to the booking" "$path" \
   'd.task.state === "waiting_approval" || ["failed", "completed"].includes(d.task.state)'

@@ -1,11 +1,14 @@
 import { createContext, useContext } from "react";
-import type { Idempotency, Snapshot } from "./api.ts";
+import type { Idempotency, Session, Snapshot } from "./api.ts";
 import type { FeedState } from "./feed.ts";
 import type { Resource } from "./hooks.ts";
 
 export interface Mesh extends Snapshot {
   feed: FeedState;
   idempotency: Resource<Idempotency>;
+  session: Session;
+  /** Asks the node again, for example after a login. */
+  reloadSession: () => Promise<void>;
 }
 
 export const MeshContext = createContext<Mesh | null>(null);

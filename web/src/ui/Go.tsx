@@ -1,5 +1,5 @@
 import type { AriaAttributes, MouseEvent, ReactNode } from "react";
-import { navigate } from "../router.ts";
+import { visit } from "../router.ts";
 
 interface Props {
   to: string;
@@ -13,8 +13,7 @@ export function Go({ to, className, current, children }: Props) {
   const follow = (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    navigate(to);
-    document.getElementById("content")?.focus({ preventScroll: true });
+    visit(to);
   };
   return (
     <a href={`/${to}`} className={className} aria-current={current} onClick={follow}>

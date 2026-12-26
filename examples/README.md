@@ -201,8 +201,9 @@ await runAgent('my-agent', 9901, async (task) => {
 
 - The function runs again from the start after a takeover or an approval, so it must take the same steps in the same order. Take the time, random numbers and everything else that can differ from `task.value` or `task.call`.
 - Reach other services only through `task.call`. The mesh does not know about other requests, and a new run repeats them.
+- A tool can be stopped and started again meanwhile: a step waits up to 60 seconds for a service that is not registered.
 - A status such as `500` is a result. A refused step throws `RefusedError`, which you can catch. Any other error that leaves the function fails the task for good.
-- Give a tool that is safe to repeat a rule with `repeatable`, as `flights` does, and any other tool a check hook, as `bookings` does. Otherwise a person has to settle a call whose outcome was lost.
+- The mesh repeats a lost `GET` by itself. For any other call, give the tool a rule: with `repeatable` if a repeat does no harm, as `model` does, or else with a check hook, as `bookings` does. Otherwise a person has to settle a call whose outcome was lost.
 
 ## Settings
 

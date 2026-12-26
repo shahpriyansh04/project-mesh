@@ -102,7 +102,7 @@ An answer can take as long as the call. If the connection breaks, sending the sa
 
 - `core.Rule`: `timeout_ms` replaces the request timeout, for protected and unprotected requests, on every hop. YAML: `timeout: 5m`, `repeatable: true`, `approval: required`.
 - `core.Record.TimeoutMS` is set by `Begin`. The leader's "too old" limit uses it instead of its own request timeout.
-- `repeatable`: when a record becomes unknown and the rule is repeatable, the leader calls no hook and allows a retry, not earlier than it would call a check hook.
+- `repeatable`: when a record becomes unknown and the rule is repeatable, the leader calls no hook and allows a retry, not earlier than it would call a check hook. `GET` and `HEAD` steps of tasks are always repeatable.
 - The proxy hands paths below `/_mesh/` to the handler in `proxy.HandlerOptions.Internal`, before anything else but the draining check, and answers `404` without one. A client's `Idempotency-Key` that starts with `core.TaskKeyPrefix` is refused with `bad_key`.
 - YAML of a service: `agent: {max_steps: 30, max_tokens: 20000, max_runtime: 1h}`; `agent: {}` uses the defaults. The API takes `"agent":{"enabled":true,…}` with zero fields as defaults.
 - With `dashboard.password_hash` set, `decide` needs a login on loopback as well. `GET /api/v1/session` then reports `decisions_need_login`.

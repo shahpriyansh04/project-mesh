@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
-import type { Copy, MeshNode, Service } from "../api.ts";
-import { byName, copyState, formatDuration, matches, plural, routableCount } from "../format.ts";
+import type { Agent, Copy, MeshNode, Service } from "../api.ts";
+import { byName, copyState, formatCount, formatDuration, formatSpan, matches, plural, routableCount } from "../format.ts";
 import { useMesh } from "../mesh.ts";
 import { figuresOf, type Traffic } from "../traffic.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -163,9 +163,13 @@ function CopyMark({ copy, node, named }: { copy: Copy; node: MeshNode | undefine
           {capital(state.text)} <span className="mono soft">:{copy.port}</span>
         </>
       )}
+      {copy.agent && <> <span className="tag">agent</span></>}
     </Mark>
   );
 }
+
+const agentText = (agent: Agent): string =>
+  `Agent: up to ${formatCount(agent.max_steps)} steps, ${agent.max_tokens ? `${formatCount(agent.max_tokens)} tokens` : "no token limit"}, ${formatSpan(agent.max_runtime_seconds * 1000)}`;
 
 interface CopyListProps {
   service: Service;
@@ -191,7 +195,10 @@ function CopyList({ service, nodeById, onAdd, onRemove }: CopyListProps) {
                 {copy.address}:{copy.port}
                 <span className="soft">{copy.health_path}</span>
               </span>
-              <Mark tone={state.tone}>{capital(state.text)}</Mark>
+              <span>
+                <Mark tone={state.tone}>{capital(state.text)}</Mark>
+                {copy.agent && <small className="agent-limits">{agentText(copy.agent)}</small>}
+              </span>
               <button type="button" className="quiet" onClick={() => onRemove(copy)}>
                 Remove <span className="hidden">{copy.id}</span>
               </button>

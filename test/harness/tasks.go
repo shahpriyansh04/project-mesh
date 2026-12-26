@@ -42,11 +42,11 @@ type CallInfo struct {
 
 // CallResponse is the saved response of a step.
 type CallResponse struct {
-	StatusCode  int    `json:"status_code"`
-	ContentType string `json:"content_type"`
-	Body        string `json:"body"`
-	BodyBase64  []byte `json:"body_base64"`
-	BodyOmitted bool   `json:"body_omitted"`
+	StatusCode  int         `json:"status_code"`
+	Header      http.Header `json:"header"` // only the Content-Type
+	Body        string      `json:"body"`
+	BodyBase64  []byte      `json:"body_base64"`
+	BodyOmitted bool        `json:"body_omitted"`
 }
 
 // Bytes returns the body, whichever way it was encoded.
