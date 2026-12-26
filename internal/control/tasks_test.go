@@ -447,3 +447,42 @@ func TestRuleFieldsOfAgentTasks(t *testing.T) {
 		f.want(http.StatusBadRequest, "PUT", "/api/v1/rules", `{"method":"POST","path":"/model","idempotency_key":"optional",`+extra+`}`)
 	}
 }
+
+func TestWeakerApprovalNeedsLogin(t *testing.T) {
+	const strict = `{"method":"POST","path":"/bookings/*","idempotency_key":"required","approval":"required"}`
+	const plain = `{"method":"POST","path":"/bookings/*","idempotency_key":"required"}`
+	const shadow = `{"method":"POST","path":"/bookings/new","idempotency_key":"required"}`
+	const remove = "/api/v1/rules?id=POST%20/bookings/*"
+
+	f := newFixture(t, loopback, withPassword)
+	for range 2 { // as a service does at every start
+		f.want(http.StatusOK, "PUT", "/api/v1/rules", strict)
+	}
+	f.want(http.StatusOK, "PUT", "/api/v1/rules", `{"method":"POST","path":"/users","idempotency_key":"optional"}`)
+	f.want(http.StatusNoContent, "DELETE", "/api/v1/rules?id=POST%20/users", nil)
+	refused := func() {
+		t.Helper()
+		for _, call := range []struct {
+			method, path string
+			body         any
+		}{{"PUT", "/api/v1/rules", plain}, {"PUT", "/api/v1/rules", shadow}, {"DELETE", remove, nil}} {
+			if code := f.want(http.StatusUnauthorized, call.method, call.path, call.body).code(t); code != "login_required" {
+				t.Errorf("code = %s", code)
+			}
+		}
+		if rules := f.Store.Rules(); len(rules) != 1 || rules[0].Approval != core.ApprovalRequired {
+			t.Fatalf("rules = %+v", rules)
+		}
+	}
+	refused()
+	f.login()
+	f.want(http.StatusOK, "PUT", "/api/v1/rules", shadow)
+	f.want(http.StatusOK, "PUT", "/api/v1/rules", plain)
+	f.want(http.StatusOK, "PUT", "/api/v1/rules", strict)
+	f.want(http.StatusNoContent, "DELETE", remove, nil)
+
+	open := newFixture(t, loopback)
+	open.want(http.StatusOK, "PUT", "/api/v1/rules", strict)
+	open.want(http.StatusOK, "PUT", "/api/v1/rules", plain)
+	open.want(http.StatusNoContent, "DELETE", remove, nil)
+}

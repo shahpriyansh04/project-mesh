@@ -9,6 +9,7 @@ import { Dialog } from "../ui/Dialog.tsx";
 import { BodyBlock, bodySize, Exact } from "../ui/Exact.tsx";
 import { Mark } from "../ui/Mark.tsx";
 import { useNotice } from "../ui/Notice.tsx";
+import { usePasswordLogin } from "../ui/PasswordLogin.tsx";
 import { Failure, Loading } from "../ui/States.tsx";
 
 const approvalTime = 24 * 60 * 60 * 1000;
@@ -46,25 +47,20 @@ interface Props {
 }
 
 function Decision({ data: { task }, step, reload, onClose }: Props) {
-  const { session, reloadSession } = useMesh();
+  const { session } = useMesh();
   const notify = useNotice();
   const { busy, error, run, clear } = useAction();
-  const [password, setPassword] = useState("");
   // The request that the person has seen. Another one can be decided only after
   // they have confirmed that they saw it.
   const [seen, setSeen] = useState(() => identityOf(step));
   const changed = seen !== identityOf(step);
-  const needsLogin = session.decisions_need_login && !session.logged_in;
+  const password = usePasswordLogin(session.decisions_need_login, "to decide");
   const anyone = !session.login_required && !session.decisions_need_login;
   const { request } = step;
 
   const decide = (approve: boolean) =>
     run(async () => {
-      if (needsLogin) {
-        await api.login(password);
-        setPassword("");
-        await reloadSession();
-      }
+      await password.login();
       try {
         await api.decide(task.id, step.number, step.hash, approve);
       } catch (failure) {
@@ -132,18 +128,7 @@ function Decision({ data: { task }, step, reload, onClose }: Props) {
           </Mark>
         </p>
       )}
-      {needsLogin && !changed && (
-        <div className="field">
-          <label htmlFor="decision-password">Dashboard password, needed to decide</label>
-          <input
-            id="decision-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-      )}
+      {!changed && password.field}
       {!changed && <Failure error={error} />}
       <div className="buttons">
         {changed ? (
@@ -159,11 +144,11 @@ function Decision({ data: { task }, step, reload, onClose }: Props) {
           </button>
         ) : (
           <>
-            <button type="button" disabled={busy || (needsLogin && !password)} onClick={() => decide(false)}>
-              {needsLogin ? "Log in and refuse" : "Refuse"}
+            <button type="button" disabled={busy || !password.ready} onClick={() => decide(false)}>
+              {password.asked ? "Log in and refuse" : "Refuse"}
             </button>
-            <button type="button" className="primary" disabled={busy || (needsLogin && !password)} onClick={() => decide(true)}>
-              {busy ? "Saving…" : needsLogin ? "Log in and approve" : "Approve"}
+            <button type="button" className="primary" disabled={busy || !password.ready} onClick={() => decide(true)}>
+              {busy ? "Saving…" : password.asked ? "Log in and approve" : "Approve"}
             </button>
           </>
         )}

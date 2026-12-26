@@ -2,7 +2,7 @@
 
 Served on `listen.control` together with the dashboard. JSON everywhere, times in RFC 3339 UTC. Errors use `{"error":{"code","message"}}`.
 
-**Access.** On a loopback address no login is needed, except for decisions on agent tasks when a password is set. Otherwise every call except `POST /api/v1/login` and static files needs the session cookie. Requests whose `Host` is not the listen address, `localhost`, a loopback IP or the advertised host are refused (DNS rebinding), and state-changing or WebSocket requests with a foreign `Origin` are refused. Bodies are `application/json`, without unknown fields. Without an `Origin` header (a script, not a browser) a call is not refused for its origin.
+**Access.** On a loopback address no login is needed, except, when a password is set, for decisions on agent tasks and for rule changes that weaken an approval. Otherwise every call except `POST /api/v1/login` and static files needs the session cookie. Requests whose `Host` is not the listen address, `localhost`, a loopback IP or the advertised host are refused (DNS rebinding), and state-changing or WebSocket requests with a foreign `Origin` are refused. Bodies are `application/json`, without unknown fields. Without an `Origin` header (a script, not a browser) a call is not refused for its origin.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -18,8 +18,8 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `POST /api/v1/services` `{"service","node_id","address","port","health_path","agent"}` | Registers a running copy. `201` with the copy. `node_id` defaults to this node, `address` to `127.0.0.1` and `health_path` to `/health`. `agent` is `core.AgentSpec` and optional; limits of 0 mean the defaults |
 | `DELETE /api/v1/copies?id={copy_id}` | Unregisters a copy. `204`, also if it is already gone |
 | `GET /api/v1/rules` | `{"rules":[Rule]}` |
-| `PUT /api/v1/rules` `Rule` | Adds or replaces a rule. `200` with the rule |
-| `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204`, also if it is already gone |
+| `PUT /api/v1/rules` `Rule` | Adds or replaces a rule. `200` with the rule. Can need a login, see below |
+| `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204`, also if it is already gone. Can need a login, see below |
 | `GET /api/v1/config` | This node's YAML file as `text/yaml`, with secrets masked |
 | `GET /api/v1/requests?limit=100` | `{"events":[Event]}`, recent requests seen by this node, newest first |
 | `GET /api/v1/traffic?window=60` | Exact request counts of the whole mesh, see below. `window` is 10 or 60 seconds; 60 without it |
@@ -89,7 +89,11 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 - `links` sums the same requests by sending node and by the node of the copy, including `from` = `to`. Pairs without requests are left out.
 - `per_second` divides by the seconds each node covers. `p50_ms` and `p95_ms` are estimates from buckets, with an error of at most about 10 %, and null without requests. For a copy they are the time until the response starts, for `ingress` until it ends.
 
-`Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…},"timeout_ms","repeatable","approval"}`; all after `idempotency_key` are optional. `Event` is `events.Event`.
+`Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…},"timeout_ms","repeatable","approval"}`; all after `idempotency_key` are optional.
+
+Whenever a decision needs a login, so does a rule change that weakens an approval: one that removes a rule with `approval`, takes `approval` from it, or leaves an endpoint that needed approval to another rule without it, such as a more specific one. Without a session the answer is `401` `login_required`. All other rule changes stay open, also setting the same rule again. A program that can edit `mesh.yaml` can still change rules, so this guards against mistakes, not against malware.
+
+`Event` is `events.Event`.
 
 `Task` and `Step` are `core.Task` and `core.Step`, plus `owner_name` on a task, the name of the owner's node. The turn's token and the owner's session are never shown. Of the headers of a step's response only `Content-Type` is shown. The body of a step's request and response is the text in `body`, or `body_base64` if it is not UTF-8. A step's request `path` and body and a task's `input` and `result` are shown in full: a person has to see what they approve.
 
