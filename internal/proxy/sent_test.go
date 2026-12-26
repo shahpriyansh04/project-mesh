@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -26,6 +27,22 @@ type droppingServer struct {
 	addr     string
 	seen     atomic.Int32 // requests other than /warm
 	accepted atomic.Int32
+
+	mu  sync.Mutex
+	raw bytes.Buffer // everything received
+}
+
+// Write records received bytes.
+func (s *droppingServer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.raw.Write(p)
+}
+
+func (s *droppingServer) received() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.raw.String()
 }
 
 func newDroppingServer(t *testing.T) *droppingServer {
@@ -58,7 +75,7 @@ func newDroppingServer(t *testing.T) *droppingServer {
 
 func (s *droppingServer) serve(c net.Conn) {
 	defer c.Close()
-	br := bufio.NewReader(c)
+	br := bufio.NewReader(io.TeeReader(c, s))
 	for {
 		r, err := http.ReadRequest(br)
 		if err != nil {
@@ -73,7 +90,7 @@ func (s *droppingServer) serve(c net.Conn) {
 	}
 }
 
-func TestBrokenReusedConnectionNeverRepeatsAWrite(t *testing.T) {
+func TestBrokenReusedConnectionNeverRepeatsARequest(t *testing.T) {
 	tests := []struct {
 		name, method, body string
 		key                bool
@@ -82,6 +99,8 @@ func TestBrokenReusedConnectionNeverRepeatsAWrite(t *testing.T) {
 		{"keyed POST without a body", "POST", "", true},
 		{"keyed DELETE without a body", "DELETE", "", true},
 		{"keyed GET", "GET", "", true},
+		{"GET", "GET", "", false},
+		{"HEAD", "HEAD", "", false},
 		{"POST", "POST", "x", false},
 		{"POST without a body", "POST", "", false},
 		{"OPTIONS", "OPTIONS", "", false},
@@ -127,6 +146,60 @@ func TestBrokenReusedConnectionNeverRepeatsAWrite(t *testing.T) {
 			t.Errorf("net/http sent the request %d times; its behavior changed, review localCaller", n)
 		}
 	})
+}
+
+// TestReadsReachServicesTwiceAtMost counts the mesh's own retry together with
+// anything net/http might add on reused connections.
+func TestReadsReachServicesTwiceAtMost(t *testing.T) {
+	for _, node := range bothNodes {
+		m := newMesh(t, 10*time.Second)
+		servers := []*droppingServer{newDroppingServer(t), newDroppingServer(t), newDroppingServer(t)}
+		for _, s := range servers {
+			m.register(node, "pay", s.addr)
+		}
+		for range servers {
+			m.do("GET", "/pay/warm", nil)
+		}
+		if r := m.do("GET", "/pay/x", nil); r.status != 502 {
+			t.Errorf("%s: got %d, want 502", node, r.status)
+		}
+		var total int32
+		for _, s := range servers {
+			n := s.seen.Load()
+			if n > 1 {
+				t.Errorf("%s: one copy saw the request %d times", node, n)
+			}
+			total += n
+		}
+		if total != 2 {
+			t.Errorf("%s: services saw the request %d times, want 2", node, total)
+		}
+	}
+}
+
+func TestReadsHaveNoBodyHeadersAndReuseConnections(t *testing.T) {
+	for _, node := range bothNodes {
+		m := newMesh(t, 10*time.Second)
+		s := newDroppingServer(t)
+		m.register(node, "pay", s.addr)
+		for _, method := range []string{"GET", "HEAD", "GET", "HEAD"} {
+			if r := m.do(method, "/pay/warm", nil); r.status != 200 {
+				t.Fatalf("%s: got %d", method, r.status)
+			}
+		}
+		raw := strings.ToLower(s.received())
+		if strings.Count(raw, "/warm http/1.1") != 4 {
+			t.Errorf("%s: unexpected requests: %q", node, raw)
+		}
+		for _, header := range []string{"transfer-encoding", "content-length", "connection:"} {
+			if strings.Contains(raw, header) {
+				t.Errorf("%s: the service received %s: %q", node, header, raw)
+			}
+		}
+		if n := s.accepted.Load(); n != 1 {
+			t.Errorf("%s: 4 sequential reads opened %d connections", node, n)
+		}
+	}
 }
 
 func TestWritesReuseConnections(t *testing.T) {

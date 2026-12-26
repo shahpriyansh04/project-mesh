@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -29,10 +30,13 @@ var errSealed = errors.New("connection abandoned before use")
 // localCaller calls copies registered to this node.
 //
 // http.Transport silently repeats a request whose reused connection breaks if
-// the request has no body to rewind and its method is safe or it carries an
-// (X-)Idempotency-Key. The service may already have run it, so such requests
-// go through single, which never reuses a connection. Requests with a body are
-// safe on pooled connections because GetBody is never set on them.
+// its body is nil, http.NoBody or has GetBody, and its method is safe or it
+// carries an (X-)Idempotency-Key. The service may already have seen it, so no
+// request may qualify:
+//   - GetBody is never set, so requests with a body are safe.
+//   - GET and HEAD without a body get an emptyBody.
+//   - Others without a body, whose framing that would change, go through
+//     single, which never reuses a connection.
 type localCaller struct {
 	pooled *http.Transport
 	single *http.Transport
@@ -86,6 +90,10 @@ func (l *localCaller) call(ctx context.Context, target core.ServiceCopy, req *ht
 
 // outbound builds the request sent to a service without touching req.
 func outbound(ctx context.Context, target core.ServiceCopy, req *http.Request) *http.Request {
+	method := req.Method
+	if method == "" {
+		method = http.MethodGet
+	}
 	path := req.URL.Path
 	if path == "" {
 		path = "/"
@@ -99,7 +107,7 @@ func outbound(ctx context.Context, target core.ServiceCopy, req *http.Request) *
 		header["User-Agent"] = []string{""} // keeps net/http from adding its own
 	}
 	out := &http.Request{
-		Method: req.Method,
+		Method: method,
 		URL: &url.URL{
 			Scheme: "http", Host: target.HostPort(),
 			Path: path, RawPath: req.URL.RawPath,
@@ -110,11 +118,23 @@ func outbound(ctx context.Context, target core.ServiceCopy, req *http.Request) *
 		Body:          req.Body,
 		ContentLength: req.ContentLength,
 	}
+	if !hasBody(out) && (out.Method == http.MethodGet || out.Method == http.MethodHead) {
+		out.Body, out.ContentLength = emptyBody{}, 0
+		// Tells net/http not to look for a body to send in chunks. With the
+		// length unknown to it, it writes no header about the body at all.
+		out.TransferEncoding = []string{"identity"}
+	}
 	return out.WithContext(ctx)
 }
 
-// mustNotReuse reports that net/http could repeat r on its own, although it is
-// not a plain GET or HEAD.
+// emptyBody is a body that net/http does not recognize as empty, which keeps it
+// from repeating the request.
+type emptyBody struct{}
+
+func (emptyBody) Read([]byte) (int, error) { return 0, io.EOF }
+func (emptyBody) Close() error             { return nil }
+
+// mustNotReuse reports that net/http could repeat r on its own.
 func mustNotReuse(r *http.Request) bool {
 	if hasBody(r) {
 		return false

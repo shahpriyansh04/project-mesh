@@ -95,8 +95,8 @@ func idempotencyKey(h http.Header) (string, error) {
 		return "", fmt.Errorf("%s must have 1 to %d characters", headerKey, maxKeyLen)
 	}
 	for i := range len(key) {
-		if key[i] <= ' ' || key[i] > '~' {
-			return "", fmt.Errorf("%s may contain visible ASCII characters only", headerKey)
+		if key[i] < ' ' || key[i] > '~' {
+			return "", fmt.Errorf("%s may contain printable ASCII characters only", headerKey)
 		}
 	}
 	return key, nil
