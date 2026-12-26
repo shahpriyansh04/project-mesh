@@ -4,6 +4,10 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 )
 
+// maxHeartbeats is the number of unanswered heartbeats to a peer up to which
+// reads send it another one.
+const maxHeartbeats = 32
+
 // readState implements ReadIndex: the leader notes its commit index and then
 // proves, with one round of messages, that it was still the leader after the
 // request arrived. Anything committed anywhere before the request is covered.
@@ -46,9 +50,11 @@ func (r *Raft) advanceReads() {
 		r.finishReads()
 		return
 	}
-	// If one of these is lost, the regular heartbeats complete the round.
+	// If one of these is lost, the regular heartbeats complete the round. They
+	// also do so for a peer that has stopped answering; frequent reads must not
+	// pile up calls to it.
 	for _, s := range r.config().servers {
-		if p := r.peers[s.ID]; p != nil && s.Voter {
+		if p := r.peers[s.ID]; p != nil && s.Voter && p.heartbeats < maxHeartbeats {
 			r.heartbeat(p)
 		}
 	}
@@ -64,14 +70,14 @@ func (r *Raft) confirmedRound(id core.NodeID) bool {
 
 func (r *Raft) finishReads() {
 	for _, ch := range r.reads.active {
-		ch <- readResult{index: r.reads.index}
+		answer(r, ch, readResult{index: r.reads.index})
 	}
 	r.reads.active = nil
 }
 
 func (r *Raft) failReads() {
 	for _, ch := range append(r.reads.active, r.reads.waiting...) {
-		ch <- readResult{err: core.ErrNotLeader}
+		answer(r, ch, readResult{err: core.ErrNotLeader})
 	}
 	r.reads.active, r.reads.waiting = nil, nil
 }

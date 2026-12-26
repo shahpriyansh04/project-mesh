@@ -176,6 +176,10 @@ type Raft struct {
 	uncommittedBytes int
 	transfer         *transfer
 
+	// replies answer waiting callers. They run once this turn's state is
+	// published, see settle.
+	replies []func()
+
 	fatal error
 }
 
@@ -428,7 +432,25 @@ func (r *Raft) flush() {
 		r.advanceTransfer()
 	}
 	r.feedApplier()
+	r.settle()
+}
+
+// answer queues a reply to a caller that waits outside the event loop. The
+// channel must have room for it. Nothing on the loop may reply directly:
+// otherwise the caller could still read the state from before its call.
+func answer[T any](r *Raft, ch chan<- T, value T) {
+	r.replies = append(r.replies, func() { ch <- value })
+}
+
+// settle publishes the loop's state and then sends the queued replies. Once a
+// call returns, Status therefore reflects its effect.
+func (r *Raft) settle() {
 	r.publish()
+	for _, reply := range r.replies {
+		reply()
+	}
+	clear(r.replies)
+	r.replies = r.replies[:0]
 }
 
 // persistLog writes the entries that a leader has appended in memory only.
@@ -470,12 +492,13 @@ func (r *Raft) shutdown() {
 	r.endTransfer(errStopped)
 	r.role, r.leader = follower, ""
 	close(r.applyTasks)
-	r.publish()
+	r.settle() // Before stopped is closed: do relies on that order.
 	close(r.stopped)
 	r.cancelRPCs()
 }
 
-// do runs fn on the event loop and returns its error. An error that wraps
+// do runs fn on the event loop and returns its error once the effect of fn is
+// visible in Status. An error that wraps
 // errNotRun guarantees that fn has not run and never will.
 func (r *Raft) do(ctx context.Context, fn func() error) error {
 	done := make(chan error, 1)
@@ -484,7 +507,7 @@ func (r *Raft) do(ctx context.Context, fn func() error) error {
 		return errStopped
 	case <-ctx.Done():
 		return fmt.Errorf("%w: %w", errNotRun, ctx.Err())
-	case r.events <- func() { done <- fn() }:
+	case r.events <- func() { answer(r, done, fn()) }:
 	}
 	select {
 	case err := <-done:

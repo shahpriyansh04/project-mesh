@@ -52,18 +52,20 @@ func (r *Raft) startApply() {
 	index := r.handed
 	r.applierBusy = true
 	r.applyTasks <- func() {
+		results := make([][]byte, len(entries))
 		for i, entry := range entries {
-			var result []byte
 			if entry.GetType() == meshv1.EntryType_ENTRY_TYPE_COMMAND {
-				result = r.opts.StateMachine.Apply(entry.GetIndex(), entry.GetData())
-			}
-			for _, ch := range waiters[i] {
-				ch <- outcome{result: result}
+				results[i] = r.opts.StateMachine.Apply(entry.GetIndex(), entry.GetData())
 			}
 		}
 		r.post(func() {
 			r.applierBusy = false
 			r.applied = index
+			for i, chs := range waiters {
+				for _, ch := range chs {
+					answer(r, ch, outcome{result: results[i]})
+				}
+			}
 		})
 	}
 }
@@ -97,7 +99,7 @@ func (r *Raft) failWaiters(from uint64) {
 			continue
 		}
 		for _, ch := range chs {
-			ch <- outcome{err: core.ErrCommitUnknown}
+			answer(r, ch, outcome{err: core.ErrCommitUnknown})
 		}
 		delete(r.waiters, index)
 	}

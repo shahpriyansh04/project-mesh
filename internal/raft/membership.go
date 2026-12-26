@@ -142,7 +142,7 @@ func (r *Raft) changeConfig(change func([]core.RaftServer) ([]core.RaftServer, e
 	if slices.Equal(servers, current.servers) {
 		// Already done, or still being committed by an earlier call.
 		if current.index <= r.commit {
-			committed <- outcome{}
+			answer(r, committed, outcome{})
 			return nil
 		}
 		r.waiters[current.index] = append(r.waiters[current.index], committed)

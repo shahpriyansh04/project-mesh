@@ -109,7 +109,7 @@ func (r *Raft) endTransfer(err error) {
 		return
 	}
 	for _, ch := range r.transfer.done {
-		ch <- err
+		answer(r, ch, err)
 	}
 	r.transfer = nil
 }
