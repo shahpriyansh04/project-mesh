@@ -1,0 +1,44 @@
+# The sample services, published on this machine's loopback address only.
+# Start everything:  docker compose -f services/compose.yaml up --build
+# Start a few:       docker compose -f services/compose.yaml up --build users orders
+name: mesh-services
+
+services:
+  users:
+    build: ./users
+    ports: ["127.0.0.1:9001:9001"]
+
+  # A second copy. Its cart is separate, which the endpoint check must find.
+  users-2:
+    build: ./users
+    ports: ["127.0.0.1:9011:9001"]
+
+  orders:
+    build: ./orders
+    environment:
+      MESH_URL: ${MESH_URL:-http://host.docker.internal:8080}
+    extra_hosts: ["host.docker.internal:host-gateway"] # needed on Linux
+    ports: ["127.0.0.1:9002:9002"]
+
+  payments:
+    build: ./payments
+    environment: &payments
+      LEDGER_PATH: /data/ledger.tsv
+      ENABLE_TEST_FAULTS: ${ENABLE_TEST_FAULTS:-0}
+    volumes: ["ledger:/data"]
+    restart: on-failure # a crash fault ends the process
+    ports: ["127.0.0.1:9003:9003"]
+
+  payments-2:
+    build: ./payments
+    environment: *payments
+    volumes: ["ledger:/data"]
+    restart: on-failure
+    ports: ["127.0.0.1:9013:9003"]
+
+  alerts:
+    build: ./alerts
+    ports: ["127.0.0.1:9004:9004"]
+
+volumes:
+  ledger:
