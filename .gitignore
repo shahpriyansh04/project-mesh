@@ -1,0 +1,13 @@
+/bin/
+/dist/
+/data/
+/.worktrees/
+/results/raw/
+*.test
+*.out
+*.db
+node_modules/
+__pycache__/
+.venv/
+target/
+.DS_Store

@@ -1,0 +1,600 @@
+{
+  "machine": {
+    "os": "linux",
+    "arch": "amd64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "memory_gb": 15.7,
+    "go": "go1.27.5",
+    "k6": "k6 v1.8.3 (go1.27.5, linux/amd64)",
+    "nginx": "nginx/1.24.0 (Ubuntu)"
+  },
+  "latency": {
+    "measured_at": "2026-12-26T07:09:01.011065746Z",
+    "commit": "8fe4c46",
+    "requests_per_second": 200,
+    "seconds_per_round": 8,
+    "rows": [
+      {
+        "id": "direct",
+        "name": "Direct call",
+        "rounds": [
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.08726786816723,
+            "mean_ms": 0.2958348938163648,
+            "p50_ms": 0.281918,
+            "p99_ms": 0.482575,
+            "max_ms": 7.379461
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.1002361700598,
+            "mean_ms": 0.2854294572142415,
+            "p50_ms": 0.278973,
+            "p99_ms": 0.44785,
+            "max_ms": 1.733257
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.10222058832323,
+            "mean_ms": 0.28743825484072394,
+            "p50_ms": 0.280013,
+            "p99_ms": 0.452917,
+            "max_ms": 0.708848
+          }
+        ]
+      },
+      {
+        "id": "nginx",
+        "name": "Nginx",
+        "rounds": [
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.0873943245644,
+            "mean_ms": 0.40344196502186186,
+            "p50_ms": 0.392633,
+            "p99_ms": 0.597368,
+            "max_ms": 2.487792
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.0852978496782,
+            "mean_ms": 0.4084254490943161,
+            "p50_ms": 0.39546,
+            "p99_ms": 0.678453,
+            "max_ms": 2.45318
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.09008400521722,
+            "mean_ms": 0.4232220231105557,
+            "p50_ms": 0.409595,
+            "p99_ms": 0.662683,
+            "max_ms": 2.511823
+          }
+        ]
+      },
+      {
+        "id": "mesh-local",
+        "name": "Mesh, copy on the same node",
+        "rounds": [
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.10275230085787,
+            "mean_ms": 0.5647868169893812,
+            "p50_ms": 0.535043,
+            "p99_ms": 1.018675,
+            "max_ms": 14.276211
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.08963555754266,
+            "mean_ms": 0.5506010624609617,
+            "p50_ms": 0.541012,
+            "p99_ms": 0.811543,
+            "max_ms": 1.999175
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.0972705702687,
+            "mean_ms": 0.5625253922548408,
+            "p50_ms": 0.552109,
+            "p99_ms": 0.800048,
+            "max_ms": 2.608453
+          }
+        ]
+      },
+      {
+        "id": "mesh-remote",
+        "name": "Mesh, copy on another node",
+        "rounds": [
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.08395425240428,
+            "mean_ms": 0.9134690743285454,
+            "p50_ms": 0.898732,
+            "p99_ms": 1.533997,
+            "max_ms": 2.297532
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.07833920530828,
+            "mean_ms": 0.8766165758900665,
+            "p50_ms": 0.862618,
+            "p99_ms": 1.273753,
+            "max_ms": 2.786885
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.06875497101814,
+            "mean_ms": 0.9250508413491587,
+            "p50_ms": 0.910791,
+            "p99_ms": 1.255135,
+            "max_ms": 3.141872
+          }
+        ]
+      },
+      {
+        "id": "mesh-protected",
+        "name": "Mesh, protected, copy on the same node",
+        "rounds": [
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.04292693805388,
+            "mean_ms": 2.538595044971892,
+            "p50_ms": 2.470538,
+            "p99_ms": 3.980755,
+            "max_ms": 5.906248
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.03493352105116,
+            "mean_ms": 2.5590846795752653,
+            "p50_ms": 2.416994,
+            "p99_ms": 4.368389,
+            "max_ms": 29.712911
+          },
+          {
+            "requests": 1601,
+            "failed": 0,
+            "requests_per_second": 200.05435965529315,
+            "mean_ms": 3.362590074328546,
+            "p50_ms": 2.533911,
+            "p99_ms": 26.017257,
+            "max_ms": 57.027137
+          }
+        ]
+      }
+    ]
+  },
+  "throughput": {
+    "measured_at": "2026-12-26T07:11:03.632145238Z",
+    "commit": "8fe4c46",
+    "clients": 32,
+    "seconds": 8,
+    "rows": [
+      {
+        "name": "Direct call",
+        "load": {
+          "requests": 289290,
+          "failed": 0,
+          "requests_per_second": 36149.66394233233,
+          "mean_ms": 0.8379291349856507,
+          "p50_ms": 0.6804865,
+          "p99_ms": 3.857556829999998,
+          "max_ms": 12.149289
+        }
+      },
+      {
+        "name": "Nginx",
+        "load": {
+          "requests": 228555,
+          "failed": 0,
+          "requests_per_second": 28567.798614588548,
+          "mean_ms": 1.060328260081827,
+          "p50_ms": 0.723655,
+          "p99_ms": 5.270057659999997,
+          "max_ms": 19.981844
+        }
+      },
+      {
+        "name": "Mesh, copy on the same node",
+        "load": {
+          "requests": 135531,
+          "failed": 0,
+          "requests_per_second": 16938.306056307356,
+          "mean_ms": 1.8243602777667118,
+          "p50_ms": 1.532518,
+          "p99_ms": 6.0132849,
+          "max_ms": 18.367484
+        },
+        "usage": [
+          {
+            "node": "node-1",
+            "role": "leader",
+            "cpu_percent": 139.5030457198575,
+            "peak_rss_mb": 31.0625
+          },
+          {
+            "node": "node-2",
+            "role": "follower",
+            "cpu_percent": 0.7400692080629045,
+            "peak_rss_mb": 25.8828125
+          },
+          {
+            "node": "node-3",
+            "role": "follower",
+            "cpu_percent": 0.8634140760733887,
+            "peak_rss_mb": 25.54296875
+          }
+        ]
+      },
+      {
+        "name": "Mesh, copy on another node",
+        "load": {
+          "requests": 72499,
+          "failed": 0,
+          "requests_per_second": 9058.019140127062,
+          "mean_ms": 3.462924898246868,
+          "p50_ms": 3.101782,
+          "p99_ms": 8.847603380000004,
+          "max_ms": 16.262064
+        },
+        "usage": [
+          {
+            "node": "node-1",
+            "role": "leader",
+            "cpu_percent": 105.6776165869576,
+            "peak_rss_mb": 31.5859375
+          },
+          {
+            "node": "node-2",
+            "role": "follower",
+            "cpu_percent": 95.76646848970483,
+            "peak_rss_mb": 29.14453125
+          },
+          {
+            "node": "node-3",
+            "role": "follower",
+            "cpu_percent": 0.7433361072939574,
+            "peak_rss_mb": 25.25
+          }
+        ]
+      },
+      {
+        "name": "Mesh, protected, copy on the same node",
+        "load": {
+          "requests": 25227,
+          "failed": 0,
+          "requests_per_second": 3149.6804783434713,
+          "mean_ms": 10.077636506481104,
+          "p50_ms": 9.039516,
+          "p99_ms": 31.399500859999993,
+          "max_ms": 46.400918
+        },
+        "usage": [
+          {
+            "node": "node-1",
+            "role": "leader",
+            "cpu_percent": 127.78811037790206,
+            "peak_rss_mb": 174.578125
+          },
+          {
+            "node": "node-2",
+            "role": "follower",
+            "cpu_percent": 60.106360955203684,
+            "peak_rss_mb": 162.66796875
+          },
+          {
+            "node": "node-3",
+            "role": "follower",
+            "cpu_percent": 58.61612060094244,
+            "peak_rss_mb": 162.359375
+          }
+        ]
+      }
+    ]
+  },
+  "recovery": {
+    "measured_at": "2026-12-26T07:11:46.316188889Z",
+    "commit": "8fe4c46",
+    "requests_per_second": 100,
+    "trials": [
+      {
+        "load": "unprotected GET",
+        "recovery_seconds": 0,
+        "failed_requests": 0,
+        "requests": 1501
+      },
+      {
+        "load": "protected POST",
+        "recovery_seconds": 1.438602058,
+        "failed_requests": 48,
+        "requests": 1501
+      },
+      {
+        "load": "unprotected GET",
+        "recovery_seconds": 0,
+        "failed_requests": 0,
+        "requests": 1501
+      },
+      {
+        "load": "protected POST",
+        "recovery_seconds": 0.512947545,
+        "failed_requests": 14,
+        "requests": 1501
+      },
+      {
+        "load": "unprotected GET",
+        "recovery_seconds": 0,
+        "failed_requests": 0,
+        "requests": 1501
+      },
+      {
+        "load": "protected POST",
+        "recovery_seconds": 1.42715817,
+        "failed_requests": 47,
+        "requests": 1496
+      }
+    ]
+  },
+  "service_scale": {
+    "measured_at": "2026-12-26T07:13:22.119759815Z",
+    "commit": "8fe4c46",
+    "requests_per_second": 200,
+    "rows": [
+      {
+        "services": 1,
+        "nodes": 3,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.08392727161947,
+          "mean_ms": 0.5551376864459718,
+          "p50_ms": 0.541169,
+          "p99_ms": 0.87139,
+          "max_ms": 2.455037
+        },
+        "protected": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.0066648317115,
+          "mean_ms": 2.5796635790131166,
+          "p50_ms": 2.416615,
+          "p99_ms": 5.427229,
+          "max_ms": 22.202262
+        },
+        "mean_rss_mb": 34.06380208333333,
+        "max_rss_mb": 36.32421875
+      },
+      {
+        "services": 20,
+        "nodes": 3,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.07453359979385,
+          "mean_ms": 0.7957278276077452,
+          "p50_ms": 0.851333,
+          "p99_ms": 1.21815,
+          "max_ms": 3.005061
+        },
+        "protected": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.03078132635272,
+          "mean_ms": 2.8999694846970616,
+          "p50_ms": 2.736946,
+          "p99_ms": 5.482434,
+          "max_ms": 34.298225
+        },
+        "mean_rss_mb": 42.17057291666667,
+        "max_rss_mb": 44.41796875
+      },
+      {
+        "services": 100,
+        "nodes": 3,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.07426561789174,
+          "mean_ms": 0.8347467514053725,
+          "p50_ms": 0.874122,
+          "p99_ms": 1.458503,
+          "max_ms": 16.149779
+        },
+        "protected": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.04478171745853,
+          "mean_ms": 3.438368394753278,
+          "p50_ms": 3.132817,
+          "p99_ms": 7.344625,
+          "max_ms": 31.032228
+        },
+        "mean_rss_mb": 55.8828125,
+        "max_rss_mb": 57.05078125
+      },
+      {
+        "services": 200,
+        "nodes": 3,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.0975391639934,
+          "mean_ms": 0.8272909144284827,
+          "p50_ms": 0.873598,
+          "p99_ms": 1.32376,
+          "max_ms": 3.94548
+        },
+        "protected": {
+          "requests": 1600,
+          "failed": 0,
+          "requests_per_second": 199.99378936786576,
+          "mean_ms": 4.222351864374998,
+          "p50_ms": 3.7620605,
+          "p99_ms": 9.94663692,
+          "max_ms": 13.369427
+        },
+        "mean_rss_mb": 64.52473958333333,
+        "max_rss_mb": 66.73046875
+      }
+    ]
+  },
+  "node_scale": {
+    "measured_at": "2026-12-26T07:14:30.959785001Z",
+    "commit": "8fe4c46",
+    "requests_per_second": 200,
+    "rows": [
+      {
+        "services": 1,
+        "nodes": 3,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.0736114180269,
+          "mean_ms": 0.8283504103685188,
+          "p50_ms": 0.888432,
+          "p99_ms": 1.322642,
+          "max_ms": 4.592836
+        },
+        "protected": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.03283637088836,
+          "mean_ms": 3.1085115821361597,
+          "p50_ms": 3.057035,
+          "p99_ms": 4.939857,
+          "max_ms": 7.113771
+        },
+        "mean_rss_mb": 36.205729166666664,
+        "max_rss_mb": 36.30078125
+      },
+      {
+        "services": 1,
+        "nodes": 5,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.06663933589755,
+          "mean_ms": 0.8800840455965024,
+          "p50_ms": 0.911427,
+          "p99_ms": 1.328802,
+          "max_ms": 4.432613
+        },
+        "protected": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.01310514348964,
+          "mean_ms": 4.053497654590887,
+          "p50_ms": 3.781555,
+          "p99_ms": 10.312222,
+          "max_ms": 35.422778
+        },
+        "mean_rss_mb": 44.3,
+        "max_rss_mb": 45.2890625
+      },
+      {
+        "services": 1,
+        "nodes": 7,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.07982922745424,
+          "mean_ms": 0.9096236271080569,
+          "p50_ms": 0.922844,
+          "p99_ms": 1.45929,
+          "max_ms": 3.887367
+        },
+        "protected": {
+          "requests": 1600,
+          "failed": 0,
+          "requests_per_second": 199.97444126666173,
+          "mean_ms": 5.632469452499997,
+          "p50_ms": 5.1156655,
+          "p99_ms": 14.292041269999997,
+          "max_ms": 45.988875
+        },
+        "mean_rss_mb": 56.38950892857143,
+        "max_rss_mb": 58.0390625
+      },
+      {
+        "services": 1,
+        "nodes": 9,
+        "unkeyed": {
+          "requests": 1601,
+          "failed": 0,
+          "requests_per_second": 200.07190816817882,
+          "mean_ms": 1.0151306745783868,
+          "p50_ms": 1.015523,
+          "p99_ms": 2.212793,
+          "max_ms": 3.893812
+        },
+        "protected": {
+          "requests": 1600,
+          "failed": 0,
+          "requests_per_second": 199.8651230203809,
+          "mean_ms": 8.225716328125,
+          "p50_ms": 7.6952110000000005,
+          "p99_ms": 15.70185291,
+          "max_ms": 21.410077
+        },
+        "mean_rss_mb": 62.56640625,
+        "max_rss_mb": 65.0546875
+      }
+    ]
+  },
+  "faults": {
+    "started_at": "2026-12-26T07:01:31.350417723Z",
+    "wall_seconds": 420.546481804,
+    "load_seconds_per_run": 8,
+    "runs": 100,
+    "passed": 100,
+    "first_seed": 268491350,
+    "failed_seeds": null,
+    "operations": 105327,
+    "keys": 18506,
+    "executions": 14435,
+    "duplicate_executions": 0,
+    "runs_with_linearizable_history": 100,
+    "unsettled_keys": 5022,
+    "answers": {
+      "ambiguous": 6415,
+      "executed": 12348,
+      "in_progress": 9209,
+      "key_reused": 4347,
+      "lost": 298,
+      "outcome_unknown": 22610,
+      "refused": 580,
+      "replayed": 47494,
+      "unavailable": 2026
+    },
+    "faults": {
+      "crash service": 54,
+      "hang responses": 50,
+      "kill leader": 51,
+      "kill node": 39,
+      "lose responses": 55,
+      "lossy links": 58,
+      "partition leader": 66,
+      "partition node": 56,
+      "slow links": 49,
+      "slow service": 55
+    }
+  }
+}
