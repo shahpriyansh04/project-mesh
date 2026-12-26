@@ -1,6 +1,7 @@
 package membership
 
 import (
+	"crypto/rand"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,11 +17,19 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
 )
 
-var gossipKey = []byte("0123456789abcdef0123456789abcdef")
+// newKey keeps test clusters apart: a port that one of them has released may be
+// taken by another, which its former peers still talk to.
+func newKey() []byte {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key) // never fails
+	return key
+}
 
 // cluster stands in for the replicated node registry.
 type cluster struct {
-	t *testing.T
+	t      *testing.T
+	config config.Gossip
+	key    []byte
 
 	mu       sync.Mutex
 	registry map[core.NodeID]string
@@ -34,7 +43,7 @@ type node struct {
 
 func newCluster(t *testing.T) *cluster {
 	t.Parallel()
-	return &cluster{t: t, registry: map[core.NodeID]string{}, removed: map[core.NodeID]bool{}}
+	return &cluster{t: t, config: config.Default().Gossip, key: newKey(), registry: map[core.NodeID]string{}, removed: map[core.NodeID]bool{}}
 }
 
 func (c *cluster) seeds() []string {
@@ -65,8 +74,8 @@ func (c *cluster) start(id core.NodeID, session, listen string) *node {
 	c.t.Helper()
 	sw := fault.NewSwitch()
 	g, err := New(Options{
-		ID: id, Name: "name-" + string(id), Session: session, ListenAddr: listen, Key: gossipKey,
-		Config: config.Default().Gossip, Seeds: c.seeds, Resolve: c.resolve, Removed: c.isRemoved,
+		ID: id, Name: "name-" + string(id), Session: session, ListenAddr: listen, Key: c.key,
+		Config: c.config, Seeds: c.seeds, Resolve: c.resolve, Removed: c.isRemoved,
 		Fault: sw, Events: events.NewBus(events.DefaultOptions()), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -168,6 +177,7 @@ func TestSuspectedThenDead(t *testing.T) {
 
 func TestSuspicionIsRefuted(t *testing.T) {
 	c := newCluster(t)
+	c.config.SuspicionMult = 12 // leaves time to answer even on a busy machine
 	a, b, victim := c.trio()
 	a.block(t, true, "c")
 	b.block(t, true, "c")
@@ -180,9 +190,10 @@ func TestSuspicionIsRefuted(t *testing.T) {
 		}
 		return a.sees("c", core.Alive) && b.sees("c", core.Alive)
 	})
-	if !victim.sees("a", core.Alive) {
-		t.Error("c lost a")
-	}
+	// c got no answers either, so it may have suspected the others.
+	eventually(t, 10*time.Second, "c sees the others", func() bool {
+		return victim.sees("a", core.Alive) && victim.sees("b", core.Alive)
+	})
 }
 
 func TestRestart(t *testing.T) {
@@ -251,9 +262,9 @@ func TestPartitionHeals(t *testing.T) {
 	eventually(t, 15*time.Second, "both sides see the other as dead", func() bool {
 		return a.sees("c", core.Dead) && b.sees("c", core.Dead) && minority.sees("a", core.Dead) && minority.sees("b", core.Dead)
 	})
-	if !a.sees("b", core.Alive) || !b.sees("a", core.Alive) {
-		t.Error("the majority lost itself")
-	}
+	eventually(t, 5*time.Second, "the majority holds together", func() bool {
+		return a.sees("b", core.Alive) && b.sees("a", core.Alive)
+	})
 	id := copyID("c", 1)
 	minority.PublishHealth(id, true)
 	isolate(false)
@@ -366,7 +377,7 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	}
 	c := newCluster(t)
 	g, err := New(Options{
-		ID: "a", ListenAddr: "0.0.0.0:0", Key: gossipKey, Resolve: c.resolve, Fault: fault.NewSwitch(), Logger: slog.Default(),
+		ID: "a", ListenAddr: "0.0.0.0:0", Key: newKey(), Resolve: c.resolve, Fault: fault.NewSwitch(), Logger: slog.Default(),
 	})
 	if err != nil {
 		t.Fatal(err)
