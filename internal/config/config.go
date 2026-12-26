@@ -139,12 +139,26 @@ type Service struct {
 	Address    string `yaml:"address"`
 	Port       int    `yaml:"port"`
 	HealthPath string `yaml:"health_path"`
+	// Agent is set when the service runs agent tasks.
+	Agent *Agent `yaml:"agent,omitempty"`
+}
+
+// Agent holds the limits of an agent's tasks. Omitted steps and running time
+// take the defaults of core; omitted tokens are unlimited.
+type Agent struct {
+	MaxSteps   int      `yaml:"max_steps,omitempty"`
+	MaxTokens  int      `yaml:"max_tokens,omitempty"`
+	MaxRuntime Duration `yaml:"max_runtime,omitempty"`
 }
 
 // Rule is an endpoint rule in its YAML form.
 type Rule struct {
 	IdempotencyKey core.KeyPolicy `yaml:"idempotency_key"`
-	OnUnknown      *OnUnknown     `yaml:"on_unknown,omitempty"`
+	// Timeout replaces proxy.request_timeout; 0 keeps it.
+	Timeout    Duration            `yaml:"timeout,omitempty"`
+	Repeatable bool                `yaml:"repeatable,omitempty"`
+	Approval   core.ApprovalPolicy `yaml:"approval,omitempty"`
+	OnUnknown  *OnUnknown          `yaml:"on_unknown,omitempty"`
 }
 
 // OnUnknown lists the hooks of a rule as "METHOD target".
@@ -313,6 +327,11 @@ func (c Config) validateTuning() error {
 
 func (c Config) validateServices() error {
 	var errs []error
+	for _, s := range c.Services {
+		if s.Agent != nil && s.Agent.MaxRuntime.Std()%time.Second != 0 {
+			errs = append(errs, invalid("services: service %s: agent max_runtime must be in whole seconds", s.Name))
+		}
+	}
 	seen := map[core.CopyID]bool{}
 	for _, sc := range c.CoreCopies("") {
 		if err := sc.Validate(); err != nil {
@@ -355,8 +374,36 @@ func (c Config) ControlIsLoopback() bool {
 func (s Service) toCore(id core.NodeID) core.ServiceCopy {
 	return core.ServiceCopy{
 		ID: core.NewCopyID(id, s.Name, s.Address, s.Port), Service: s.Name, NodeID: id,
-		Address: s.Address, Port: s.Port, HealthPath: s.HealthPath,
+		Address: s.Address, Port: s.Port, HealthPath: s.HealthPath, Agent: s.Agent.toCore(),
 	}
+}
+
+func serviceFromCore(c core.ServiceCopy) Service {
+	out := Service{Name: c.Service, Address: c.Address, Port: c.Port, HealthPath: c.HealthPath}
+	if c.Agent.Enabled {
+		out.Agent = &Agent{
+			MaxSteps: c.Agent.MaxSteps, MaxTokens: c.Agent.MaxTokens,
+			MaxRuntime: Duration(time.Duration(c.Agent.MaxRuntimeSeconds) * time.Second),
+		}
+	}
+	return out
+}
+
+func (a *Agent) toCore() core.AgentSpec {
+	if a == nil {
+		return core.AgentSpec{}
+	}
+	out := core.AgentSpec{
+		Enabled: true, MaxSteps: a.MaxSteps, MaxTokens: a.MaxTokens,
+		MaxRuntimeSeconds: int(a.MaxRuntime.Std() / time.Second),
+	}
+	if a.MaxSteps == 0 {
+		out.MaxSteps = core.DefaultTaskSteps
+	}
+	if a.MaxRuntime == 0 {
+		out.MaxRuntimeSeconds = int(core.DefaultTaskRuntime / time.Second)
+	}
+	return out
 }
 
 // CoreCopies returns the configured services as copies owned by node.
@@ -406,7 +453,13 @@ func (c Config) CheckHooks(r core.Rule) error {
 
 func (r Rule) toCore(id string) (core.Rule, error) {
 	method, path, _ := strings.Cut(id, " ")
-	out := core.Rule{Method: method, Path: path, IdempotencyKey: r.IdempotencyKey}
+	out := core.Rule{
+		Method: method, Path: path, IdempotencyKey: r.IdempotencyKey,
+		TimeoutMS: r.Timeout.Std().Milliseconds(), Repeatable: r.Repeatable, Approval: r.Approval,
+	}
+	if r.Timeout < 0 || r.Timeout.Std()%time.Millisecond != 0 {
+		return out, invalid("rule %q: timeout must be positive and in whole milliseconds", id)
+	}
 	if r.OnUnknown != nil {
 		var err error
 		if r.OnUnknown.Check != "" {
@@ -424,7 +477,10 @@ func (r Rule) toCore(id string) (core.Rule, error) {
 }
 
 func ruleFromCore(r core.Rule) Rule {
-	out := Rule{IdempotencyKey: r.IdempotencyKey}
+	out := Rule{
+		IdempotencyKey: r.IdempotencyKey, Timeout: Duration(time.Duration(r.TimeoutMS) * time.Millisecond),
+		Repeatable: r.Repeatable, Approval: r.Approval,
+	}
 	if r.Check != nil || r.Notify != nil {
 		out.OnUnknown = &OnUnknown{}
 		if r.Check != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/gen/meshv1"
 )
 
@@ -98,6 +99,9 @@ func idempotencyKey(h http.Header) (string, error) {
 		if key[i] < ' ' || key[i] > '~' {
 			return "", fmt.Errorf("%s may contain printable ASCII characters only", headerKey)
 		}
+	}
+	if strings.HasPrefix(key, core.TaskKeyPrefix) {
+		return "", fmt.Errorf("%s must not start with %s, which is reserved for agent tasks", headerKey, core.TaskKeyPrefix)
 	}
 	return key, nil
 }

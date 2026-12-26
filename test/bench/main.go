@@ -5,11 +5,12 @@
 //	go run ./test/bench -phases latency,recovery
 //	go run ./test/bench -phases report
 //
-// It needs k6, and Nginx for the comparison. Whatever cannot be measured is
+// It needs k6, except for the phases "steps" and "takeover", and Nginx for the comparison. Whatever cannot be measured is
 // reported as such. Earlier results of phases that are not run are kept if they
 // come from the same machine. The fault runs are made by test/fault:
 //
-//	FAULT_RUNS=100 FAULT_SUMMARY=results/faults.json go test -tags e2e -timeout 60m ./test/fault
+//	FAULT_RUNS=100 FAULT_SUMMARY=results/faults.json TASK_FAULT_RUNS=0 go test -tags e2e -timeout 60m ./test/fault
+//	TASK_FAULT_RUNS=100 TASK_FAULT_SUMMARY=results/task-faults.json go test -tags e2e -run TestTaskFaultRuns -timeout 120m ./test/fault
 package main
 
 import (
@@ -32,15 +33,15 @@ import (
 )
 
 type options struct {
-	phases                              []string
-	resultsPath, reportPath, faultsPath string
-	k6Path, nginxPath                   string
-	duration                            time.Duration
-	rounds, rate, vus                   int
-	services, nodes                     []int
+	phases                                              []string
+	resultsPath, reportPath, faultsPath, taskFaultsPath string
+	k6Path, nginxPath                                   string
+	duration                                            time.Duration
+	rounds, rate, vus                                   int
+	services, nodes                                     []int
 }
 
-var allPhases = []string{"latency", "throughput", "recovery", "services", "nodes", "faults"}
+var allPhases = []string{"latency", "throughput", "recovery", "services", "nodes", "steps", "takeover", "faults"}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -60,10 +61,11 @@ func parseFlags(args []string) (options, error) {
 	f.StringVar(&o.resultsPath, "results", "results/results.json", "file with the raw results")
 	f.StringVar(&o.reportPath, "report", "docs/RESULTS.md", "file with the tables")
 	f.StringVar(&o.faultsPath, "faults", "results/faults.json", "summary written by test/fault")
+	f.StringVar(&o.taskFaultsPath, "task-faults", "results/task-faults.json", "summary of the runs for agent tasks, written by test/fault")
 	f.StringVar(&o.k6Path, "k6", "k6", "k6 binary")
 	f.StringVar(&o.nginxPath, "nginx", "nginx", "Nginx binary")
 	f.DurationVar(&o.duration, "duration", 8*time.Second, "length of one load")
-	f.IntVar(&o.rounds, "rounds", 3, "repetitions of the latency and recovery measurements")
+	f.IntVar(&o.rounds, "rounds", 3, "repetitions of the latency, recovery, step and takeover measurements")
 	f.IntVar(&o.rate, "rate", 200, "requests per second when latency is measured")
 	f.IntVar(&o.vus, "clients", 32, "clients when throughput is measured")
 	services := f.String("service-counts", "1,20,100,200", "numbers of services, growing")
@@ -122,7 +124,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range []*string{&opts.resultsPath, &opts.reportPath, &opts.faultsPath} {
+	for _, p := range []*string{&opts.resultsPath, &opts.reportPath, &opts.faultsPath, &opts.taskFaultsPath} {
 		if !filepath.IsAbs(*p) {
 			*p = filepath.Join(root, *p)
 		}
@@ -156,14 +158,17 @@ func (b *bench) runPhases(ctx context.Context) error {
 	var errs []error
 	for _, phase := range []struct {
 		name  string
+		k6    bool // it needs k6
 		run   func(harness.TB)
 		clear func()
 	}{
-		{"latency", b.latency, func() { b.results.Latency = nil }},
-		{"throughput", b.throughput, func() { b.results.Throughput = nil }},
-		{"recovery", b.recovery, func() { b.results.Recovery = nil }},
-		{"services", b.serviceScale, func() { b.results.ServiceScale = nil }},
-		{"nodes", b.nodeScale, func() { b.results.NodeScale = nil }},
+		{"latency", true, b.latency, func() { b.results.Latency = nil }},
+		{"throughput", true, b.throughput, func() { b.results.Throughput = nil }},
+		{"recovery", true, b.recovery, func() { b.results.Recovery = nil }},
+		{"services", true, b.serviceScale, func() { b.results.ServiceScale = nil }},
+		{"nodes", true, b.nodeScale, func() { b.results.NodeScale = nil }},
+		{"steps", false, b.steps, func() { b.results.Steps = nil }},
+		{"takeover", false, b.takeover, func() { b.results.Takeover = nil }},
 	} {
 		if !slices.Contains(b.opts.phases, phase.name) || ctx.Err() != nil {
 			continue
@@ -172,7 +177,7 @@ func (b *bench) runPhases(ctx context.Context) error {
 		delete(b.results.Problems, phase.name)
 		_, _ = fmt.Fprintf(os.Stderr, "%s ...\n", phase.name) // progress only
 		err := errors.New("k6 is not installed")
-		if b.k6 != nil {
+		if b.k6 != nil || !phase.k6 {
 			err = harness.RunStandalone(ctx, phase.name, os.Stderr, phase.run)
 		}
 		if err != nil {
@@ -187,17 +192,25 @@ func (b *bench) runPhases(ctx context.Context) error {
 }
 
 func (b *bench) readFaults() error {
-	b.results.Faults = nil
-	delete(b.results.Problems, "faults")
-	summary, err := fault.ReadSummary(b.opts.faultsPath)
+	b.results.Faults, b.results.TaskFaults = nil, nil
+	return errors.Join(
+		readSummary(b, "faults", "FAULT_SUMMARY", b.opts.faultsPath, fault.ReadSummary, &b.results.Faults),
+		readSummary(b, "task faults", "TASK_FAULT_SUMMARY", b.opts.taskFaultsPath, fault.ReadTaskSummary, &b.results.TaskFaults),
+	)
+}
+
+// readSummary sets out to a summary of test/fault, or notes why there is none.
+func readSummary[T any](b *bench, problem, variable, path string, read func(string) (T, error), out **T) error {
+	delete(b.results.Problems, problem)
+	summary, err := read(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		b.results.Problems["faults"] = "Run the fault tests with FAULT_SUMMARY set, then this command with `-phases faults`."
+		b.results.Problems[problem] = "Run the fault tests with " + variable + " set, then this command with `-phases faults`."
 		return nil
 	}
 	if err != nil {
-		b.results.Problems["faults"] = err.Error()
+		b.results.Problems[problem] = err.Error()
 		return err
 	}
-	b.results.Faults = &summary
+	*out = &summary
 	return nil
 }

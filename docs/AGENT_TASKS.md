@@ -19,7 +19,7 @@ The leader only writes the assignment. It holds no connection to an agent, so a 
 `queued → running → completed | failed | cancelled`, with `waiting_approval` and `waiting_outcome` in between.
 
 1. `create`: the start key (or a random one) gives the task ID, so a repeat finds the same task. A repeat with another agent, input or limits is a conflict. At most 1000 unfinished tasks, and 256 MB saved for all tasks; beyond that a start is refused.
-2. `assign(task, turn+1, copy, node, session, token)`: only for a queued task, and only if the copy is a registered agent copy of that service. The token is random and new for each turn.
+2. `assign(task, turn+1, copy, node, session, token)`: only for a queued task, and only if the copy is a registered agent copy of that service. The token is `<turn>.<random>`, new for each turn. A token whose turn is lower than the task's gets `not_owner`; any other wrong one gets `bad_token`.
 3. The runner on the owner's node sends `POST /run` to the copy and keeps the connection open for the whole turn. No other time limit than the running time.
 4. `begin_step`, `finish_step`, see below.
 5. `end_turn(task, turn, outcome)`: `completed` with a result, `failed` with a reason, or `incomplete`. Completing with an unfinished step fails the task. `incomplete` queues the task again.
@@ -69,12 +69,12 @@ On the proxy, `POST /_mesh/tasks/{id}/steps/{n}` with `Authorization: Bearer <to
 | 409 | `Mesh-Error: task_stopped` | end the run: cancelled, at a limit, failed or completed |
 | 409 | `Mesh-Error: not_owner` | end the run: its turn is over |
 | 422 | `Mesh-Error: step_mismatch` | nothing; the task has failed |
-| 400, 404, 413 | `bad_request`, `unknown_service`, `not_found`, `body_too_large` | fix the call. Nothing was saved, the number is free |
+| 400, 404, 413 | `bad_request` (also for a gap in the numbers), `unknown_service`, `not_found`, `body_too_large` | fix the call. Nothing was saved, the number is free |
 | 503 | `no_quorum`, `no_healthy_copy`, `draining` | send the same step again with a growing delay |
 
 An answer can take as long as the call. If the connection breaks, sending the same step again is always safe. A wrong token gives `401` `bad_token`.
 
-`POST /_mesh/tasks` with `{"agent","input","limits":{}}` and an optional `Idempotency-Key` starts a task: `201` with the task, `200` for a repeat. `GET /_mesh/tasks/{id}` returns `{"task":Task}` without the token. Both need no token, like any service call; `POST` needs the JSON content type. Approving is possible only through the control API.
+`POST /_mesh/tasks` with `{"agent","input","limits":{}}` and an optional `Idempotency-Key` starts a task: `201` with the bare Task, `200` for a repeat. Limits above the agent's are capped to them, not refused. `GET /_mesh/tasks/{id}` returns `{"task":Task}` without the token. Both need no token, like any service call; `POST` needs the JSON content type. Approving is possible only through the control API.
 
 ## What a step does
 
@@ -102,7 +102,7 @@ An answer can take as long as the call. If the connection breaks, sending the sa
 
 - `core.Rule`: `timeout_ms` replaces the request timeout, for protected and unprotected requests, on every hop. YAML: `timeout: 5m`, `repeatable: true`, `approval: required`.
 - `core.Record.TimeoutMS` is set by `Begin`. The leader's "too old" limit uses it instead of its own request timeout.
-- `repeatable`: when a record becomes unknown and the rule is repeatable, the leader calls no hook and allows a retry, not earlier than it would call a check hook.
+- `repeatable`: when a record becomes unknown and the rule is repeatable, the leader calls no hook and allows a retry, not earlier than it would call a check hook. `GET` and `HEAD` steps of tasks are always repeatable.
 - The proxy hands paths below `/_mesh/` to the handler in `proxy.HandlerOptions.Internal`, before anything else but the draining check, and answers `404` without one. A client's `Idempotency-Key` that starts with `core.TaskKeyPrefix` is refused with `bad_key`.
 - YAML of a service: `agent: {max_steps: 30, max_tokens: 20000, max_runtime: 1h}`; `agent: {}` uses the defaults. The API takes `"agent":{"enabled":true,…}` with zero fields as defaults.
 - With `dashboard.password_hash` set, `decide` needs a login on loopback as well. `GET /api/v1/session` then reports `decisions_need_login`.

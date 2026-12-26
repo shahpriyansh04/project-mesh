@@ -1,14 +1,32 @@
 // Runs a service and keeps it registered with the mesh node on this machine.
-// This file is the same in all three examples, so that each one stands alone.
+// This file is the same in all examples, so that each one stands alone.
 
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { basename, dirname, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 const NODE_URL = process.env.MESH_CONTROL ?? 'http://127.0.0.1:8081';
 const RETRY_MS = 2000;
 const STOP_MS = 5000;
 const PORTS_TO_TRY = 10;
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 1024 * 1024;
+
+/**
+ * Ends the process with a hint if the file at url was started directly. A file
+ * that only helps server.js would otherwise exit without a word.
+ */
+export function notAProgram(url) {
+  const file = fileURLToPath(url);
+  const started = process.argv[1] ?? '';
+  if (basename(started, '.js') !== basename(file, '.js')) return;
+  if (realpathSync(dirname(started)) !== dirname(file)) return;
+  const program = relative(realpathSync(process.cwd()), join(dirname(file), 'server.js'));
+  console.error(`${basename(file)} is only a part of this service. Start the service with: node ${program}`);
+  process.exit(1);
+}
+notAProgram(import.meta.url);
 
 /** An error that the client gets as a JSON reply. */
 export class HttpError extends Error {
@@ -71,11 +89,13 @@ export function createService(routes) {
 }
 
 /**
- * Runs the service until Ctrl-C. setup, if given, runs after the registration.
+ * Runs the service until Ctrl-C. setup, if given, runs before the registration,
+ * so that rules are in place before the first request. extra holds more fields
+ * of the registration.
  * Uses PORT if it is set, and otherwise the first free port from defaultPort
  * on, so that a second copy can simply be started.
  */
-export async function serve(name, defaultPort, routes, setup = async () => {}) {
+export async function serve(name, defaultPort, routes, setup = async () => {}, extra = {}) {
   const server = createService(routes);
   const port = await listen(server, defaultPort);
   console.log(`${name} listens on http://127.0.0.1:${port}`);
@@ -97,8 +117,8 @@ export async function serve(name, defaultPort, routes, setup = async () => {}) {
   const report = (err) => console.log(`mesh node: ${err.cause?.code ?? err.message}`);
   for (let reported; !stopping; ) {
     try {
-      copyID = (await callNode('POST', '/api/v1/services', { service: name, port })).id;
       await setup();
+      copyID = (await callNode('POST', '/api/v1/services', { service: name, port, ...extra })).id;
       console.log(`joined the mesh: http://localhost:8080/${name}/`);
       return;
     } catch (err) {

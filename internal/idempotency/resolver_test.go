@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -569,4 +570,143 @@ func TestRunStopsWithContext(t *testing.T) {
 			<-done
 		}
 	})
+}
+
+// A call that may take ten minutes is not given up after the usual time.
+func TestTooOldFollowsTheRecord(t *testing.T) {
+	for _, limit := range []time.Duration{time.Second, 10 * time.Minute} {
+		bubble(t, func(t *testing.T, c *cluster) {
+			c.lead("n1", nil)
+			_, err := c.client("n2").Begin(context.Background(), state.BeginParams{
+				Key:         core.RecordKey{Service: "payments", Method: "POST", Path: "/charge", Key: "k1"},
+				Fingerprint: "f", AttemptID: "a1", OwnerNode: "n2", OwnerSession: "s1", TimeoutMS: limit.Milliseconds(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pass(2*limit + 30*time.Second - tick)
+			c.wantState(core.RecordInProgress)
+			pass(4 * tick)
+			if rec := c.wantState(core.RecordUnknown); rec.Reason != reasonTooOld {
+				t.Errorf("reason %q", rec.Reason)
+			}
+		})
+	}
+}
+
+func (c *cluster) repeatableRule() {
+	c.t.Helper()
+	check, err := core.ParseHook(checkHook)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	err = c.client("n1").PutRule(context.Background(), core.Rule{
+		Method: "POST", Path: "/payments/charge", IdempotencyKey: core.KeyOptional, Repeatable: true,
+		Check: check, Notify: &core.Hook{Method: "POST", Target: "/alerts/unknown"},
+	})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestRepeatableAllowsARetryWithoutHooks(t *testing.T) {
+	bubble(t, func(t *testing.T, c *cluster) {
+		c.repeatableRule()
+		c.lead("n1", nil)
+		pass(time.Second)
+		start := time.Now()
+		c.dispatch = fails(errors.New("connection lost"))
+		p := c.protector("n2", "s1")
+		w, _ := send(p, charge("b"))
+		wantAnswer(t, w, 502, codeOutcomeUnknown)
+
+		pass(orphanGrace - tick - time.Since(start))
+		if c.wantState(core.RecordUnknown).RetryAllowed {
+			t.Error("a retry is allowed before a check hook would be called")
+		}
+		w, _ = send(p, charge("b"))
+		wantAnswer(t, w, 409, codeOutcomeUnknown)
+		pass(4 * tick)
+		if !c.wantState(core.RecordUnknown).RetryAllowed {
+			t.Fatal("no retry is allowed")
+		}
+		c.set(func() {
+			c.dispatch = func(context.Context, core.DispatchRequest) (*http.Response, error) { return response(201, "done"), nil }
+		})
+		w, _ = send(p, charge("b"))
+		wantAnswer(t, w, 201, "")
+		pass(time.Minute)
+		c.wantState(core.RecordCompleted)
+		if want := []string{"POST payments /charge", "POST payments /charge"}; !slices.Equal(c.sent, want) {
+			t.Errorf("sent %v, want %v and no hook", c.sent, want)
+		}
+	})
+}
+
+// A leader that was elected just now does not know how old an attempt is, so it
+// waits until the attempt can no longer start.
+func TestRepeatableWaitsUntilTheAttemptCannotStart(t *testing.T) {
+	bubble(t, func(t *testing.T, c *cluster) {
+		c.repeatableRule()
+		c.beginUnknown()
+		pass(time.Hour)
+		c.lead("n1", nil) // knows nothing about how long the record exists
+		pass(orphanGrace - 2*tick)
+		if c.wantState(core.RecordUnknown).RetryAllowed {
+			t.Error("a new leader allowed the retry at once")
+		}
+		pass(5 * tick)
+		if !c.wantState(core.RecordUnknown).RetryAllowed {
+			t.Error("no retry is allowed")
+		}
+	})
+	bubble(t, func(t *testing.T, c *cluster) {
+		c.repeatableRule()
+		c.setFault(failOp("resolve_record", fault{kind: noLeader}))
+		c.lead("n1", nil)
+		c.beginUnknown()
+		pass(time.Minute)
+		if c.wantState(core.RecordUnknown).RetryAllowed {
+			t.Fatal("the fault did not work")
+		}
+		c.setFault(func(string) fault { return fault{} })
+		pass(2 * saveBackoffMax)
+		if !c.wantState(core.RecordUnknown).RetryAllowed || c.sentCount() != 0 {
+			t.Errorf("no retry after a failed proposal, or %d hooks called", c.sentCount())
+		}
+	})
+}
+
+// A lost read of an agent must not wait for a person. A client's keyed GET must.
+func TestLostReadOfATaskMayRunAgain(t *testing.T) {
+	for _, tc := range []struct {
+		method, key string
+		retry       bool
+	}{
+		{"GET", core.StepKey("t1", 1), true},
+		{"HEAD", core.StepKey("t1", 1), true},
+		{"POST", core.StepKey("t1", 1), false},
+		{"GET", "k1", false},
+	} {
+		t.Run(tc.method+" "+tc.key, func(t *testing.T) {
+			bubble(t, func(t *testing.T, c *cluster) {
+				c.lead("n1", nil)
+				key := core.RecordKey{Service: "payments", Method: tc.method, Path: "/status", Key: tc.key}
+				client := c.client("n2")
+				if _, err := client.Begin(t.Context(), state.BeginParams{
+					Key: key, AttemptID: "a1", OwnerNode: "n2", OwnerSession: "s1",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := client.MarkUnknown(t.Context(), key, "a1", "timeout"); err != nil {
+					t.Fatal(err)
+				}
+				pass(time.Minute)
+				open := c.store.OpenRecords()
+				if len(open) != 1 || open[0].RetryAllowed != tc.retry {
+					t.Errorf("records = %+v, want one with retry allowed = %v", open, tc.retry)
+				}
+			})
+		})
+	}
 }

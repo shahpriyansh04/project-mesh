@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -156,6 +157,20 @@ func (l *Ledger) Executions(key string) []Execution {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]Execution(nil), l.log(key).executions...)
+}
+
+// Keys returns the keys that ran at least once, sorted.
+func (l *Ledger) Keys() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for key, k := range l.keys {
+		if len(k.executions) > 0 {
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Arrivals returns how many requests for key reached a service.
