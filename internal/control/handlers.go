@@ -3,6 +3,7 @@ package control
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -241,9 +242,9 @@ func (s *Server) resolveRecord(w http.ResponseWriter, r *http.Request) error {
 		AttemptID string `json:"attempt_id"`
 		Outcome   string `json:"outcome"`
 		Response  *struct {
-			StatusCode  int     `json:"status_code"`
-			ContentType string  `json:"content_type"`
-			Body        payload `json:"body"`
+			StatusCode  int             `json:"status_code"`
+			ContentType string          `json:"content_type"`
+			Body        json.RawMessage `json:"body"`
 		} `json:"response"`
 	}
 	if err := readJSON(w, r, largeBodyLimit, &in); err != nil {
@@ -261,7 +262,7 @@ func (s *Server) resolveRecord(w http.ResponseWriter, r *http.Request) error {
 		if in.Response.StatusCode < 200 || in.Response.StatusCode > 599 {
 			return badRequest("status_code must be between 200 and 599")
 		}
-		saved = &core.SavedResponse{StatusCode: in.Response.StatusCode, Body: []byte(in.Response.Body)}
+		saved = &core.SavedResponse{StatusCode: in.Response.StatusCode, Body: in.Response.Body}
 		if ct := in.Response.ContentType; ct != "" {
 			if _, _, err := mime.ParseMediaType(ct); err != nil {
 				return badRequest("content_type is not a media type")
@@ -291,9 +292,9 @@ func (s *Server) checkEndpoint(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Service string `json:"service"`
 		Steps   []struct {
-			Method string  `json:"method"`
-			Path   string  `json:"path"`
-			Body   payload `json:"body"`
+			Method string          `json:"method"`
+			Path   string          `json:"path"`
+			Body   json.RawMessage `json:"body"`
 		} `json:"steps"`
 		ConfirmTestData bool `json:"confirm_test_data"`
 	}
@@ -314,7 +315,7 @@ func (s *Server) checkEndpoint(w http.ResponseWriter, r *http.Request) error {
 		if !strings.HasPrefix(st.Path, "/") || strings.ContainsAny(st.Path, " \r\n") || probe.Validate() != nil {
 			return badRequest("step %d needs a supported method and a path that starts with /", i+1)
 		}
-		steps = append(steps, CheckStep{Method: st.Method, Path: st.Path, Body: string(st.Body)})
+		steps = append(steps, CheckStep{Method: st.Method, Path: st.Path, Body: st.Body})
 	}
 	if len(s.opts.Store.CopiesOf(in.Service)) == 0 {
 		return fmt.Errorf("%w: %q", core.ErrUnknownService, in.Service)
