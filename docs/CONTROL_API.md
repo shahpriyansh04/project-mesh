@@ -22,6 +22,7 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204`, also if it is already gone |
 | `GET /api/v1/config` | This node's YAML file as `text/yaml`, with secrets masked |
 | `GET /api/v1/requests?limit=100` | `{"events":[Event]}`, recent requests seen by this node, newest first |
+| `GET /api/v1/traffic?window=60` | Exact request counts of the whole mesh, see below. `window` is 10 or 60 seconds; 60 without it |
 | `GET /api/v1/events?type=raft&limit=100` | `{"events":[Event]}`, newest first. Without `type`, all types except `request`. `limit` is at most 1000 |
 | `GET /api/v1/idempotency` | `{"counts":{"in_progress":0,"completed":0,"unknown":0},"open":[OpenRecord]}` |
 | `POST /api/v1/idempotency/resolve` | An operator settles an unknown record, see below |
@@ -64,6 +65,24 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 ```
 
 `routable` is true when the copy can receive traffic now.
+
+`GET /api/v1/traffic`
+
+```json
+{"window_seconds":60,
+ "nodes":[{"node_id":"…","reported":true,"covered_seconds":60,"last_report":"…"}],
+ "ingress":{"requests":1200,"per_second":20,"failed":3,"replayed":8,"p50_ms":4.1,"p95_ms":18},
+ "entries":[{"node_id":"…","requests":800,"per_second":13.3,"failed":3,"replayed":8,"p50_ms":4.1,"p95_ms":18}],
+ "copies":[{"copy_id":"…","service":"payments","node_id":"…","requests":600,"per_second":10,"failed":1,"share":0.52,"p50_ms":3.9,"p95_ms":16}],
+ "links":[{"from":"…","to":"…","requests":300,"per_second":5,"failed":0}]}
+```
+
+- Every node counts all requests, unlike the live feed, which is sampled. The node asks the others when this endpoint is called, and gathers at most once a second. Nothing goes through Raft.
+- `nodes` lists every registered node. One that did not answer has `reported` false, and its counts are **left out** everywhere: old numbers are never shown as current. `last_report` is when it last answered this node, or null.
+- `ingress` and `entries` count requests from clients: all together, and by the node they entered through (reported nodes only). `failed` is a status of 500 or above, sent by a service or by the mesh. A client that left is counted, but not as failed. `replayed` are repeats that got the saved response, so the service did not run again.
+- `copies` lists every registered copy, also those without requests. It counts requests **sent to** the copy by any node, so a retry counts for both copies, and hooks and endpoint checks count too. `failed` includes connections that failed. `share` is the part of all requests sent to that service, from 0 to 1, or null if there were none. It says nothing about CPU load. Requests to a copy that is no longer registered are left out, also from the share.
+- `links` sums the same requests by sending node and by the node of the copy, including `from` = `to`. Pairs without requests are left out.
+- `per_second` divides by the seconds each node covers. `p50_ms` and `p95_ms` are estimates from buckets, with an error of at most about 10 %, and null without requests. For a copy they are the time until the response starts, for `ingress` until it ends.
 
 `Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…}}`. `Event` is `events.Event`.
 
