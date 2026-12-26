@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 )
 
@@ -36,12 +37,15 @@ func (s *Server) snapshot() ([]byte, error) {
 	if c.raw != nil && time.Since(c.built) < snapshotInterval/2 {
 		return c.raw, nil
 	}
+	tasks, counts := s.listTasks(maxFeedTasks)
 	raw, err := json.Marshal(struct {
-		Type     string        `json:"type"`
-		Status   statusView    `json:"status"`
-		Nodes    []nodeView    `json:"nodes"`
-		Services []serviceView `json:"services"`
-	}{"snapshot", s.statusView(), s.nodeViews(), s.serviceViews()})
+		Type       string                 `json:"type"`
+		Status     statusView             `json:"status"`
+		Nodes      []nodeView             `json:"nodes"`
+		Services   []serviceView          `json:"services"`
+		Tasks      []listedTask           `json:"tasks"`
+		TaskCounts map[core.TaskState]int `json:"task_counts"`
+	}{"snapshot", s.statusView(), s.nodeViews(), s.serviceViews(), tasks, counts})
 	if err != nil {
 		return nil, fmt.Errorf("encode snapshot: %w", err)
 	}

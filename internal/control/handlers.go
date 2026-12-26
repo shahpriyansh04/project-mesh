@@ -113,11 +113,12 @@ func (s *Server) getTraffic(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) addCopy(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Service    string      `json:"service"`
-		NodeID     core.NodeID `json:"node_id"`
-		Address    string      `json:"address"`
-		Port       int         `json:"port"`
-		HealthPath string      `json:"health_path"`
+		Service    string         `json:"service"`
+		NodeID     core.NodeID    `json:"node_id"`
+		Address    string         `json:"address"`
+		Port       int            `json:"port"`
+		HealthPath string         `json:"health_path"`
+		Agent      core.AgentSpec `json:"agent"`
 	}
 	if err := readJSON(w, r, bodyLimit, &in); err != nil {
 		return err
@@ -129,6 +130,7 @@ func (s *Server) addCopy(w http.ResponseWriter, r *http.Request) error {
 	c := core.ServiceCopy{
 		ID:      core.NewCopyID(in.NodeID, in.Service, in.Address, in.Port),
 		Service: in.Service, NodeID: in.NodeID, Address: in.Address, Port: in.Port, HealthPath: in.HealthPath,
+		Agent: withDefaults(in.Agent),
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -228,13 +230,9 @@ func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) writeEvents(w http.ResponseWriter, r *http.Request, types ...events.Type) error {
-	limit := defaultListLimit
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > maxListLimit {
-			return badRequest("limit must be between 1 and %d", maxListLimit)
-		}
-		limit = n
+	limit, err := listLimit(r)
+	if err != nil {
+		return err
 	}
 	out := []events.Event{}
 	for _, t := range types {
@@ -242,6 +240,18 @@ func (s *Server) writeEvents(w http.ResponseWriter, r *http.Request, types ...ev
 	}
 	slices.SortFunc(out, func(a, b events.Event) int { return cmp.Compare(b.Seq, a.Seq) })
 	return writeJSON(w, http.StatusOK, map[string]any{"events": out[:min(limit, len(out))]})
+}
+
+func listLimit(r *http.Request) (int, error) {
+	raw := r.URL.Query().Get("limit")
+	if raw == "" {
+		return defaultListLimit, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > maxListLimit {
+		return 0, badRequest("limit must be between 1 and %d", maxListLimit)
+	}
+	return n, nil
 }
 
 func (s *Server) getIdempotency(w http.ResponseWriter, _ *http.Request) error {

@@ -656,10 +656,11 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	f.login()
 	f.Config = []byte("node:\n  name: laptop-a\n")
 	must(t, f.Client.CreateToken(t.Context(), "stored-token-hash", time.Now().Add(time.Minute)))
+	f.putWaiting()
 	var all bytes.Buffer
 	for _, path := range []string{
 		"session", "status", "nodes", "nodes/n2/removal-check", "services", "traffic", "rules", "config",
-		"requests", "events", "idempotency", "faults",
+		"requests", "events", "idempotency", "faults", "tasks", "tasks/t1",
 	} {
 		a := f.want(http.StatusOK, "GET", "/api/v1/"+path, nil)
 		all.Write(a.body)
@@ -671,7 +672,7 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	all.Write(conn.read())
 	for _, secret := range []string{
 		controltest.GossipKey, controltest.CAKey, "Z29zc2lwLWtleS10aGF0", "Y2EtcHJpdmF0ZS1rZXkt", // the keys in base64
-		"stored-token-hash", fullKey, "fingerprint-", "$2a$", "owner_session",
+		"stored-token-hash", fullKey, "fingerprint-", "$2a$", "owner_session", "session-secret",
 	} {
 		if strings.Contains(all.String(), secret) {
 			t.Errorf("an answer contains %q", secret)

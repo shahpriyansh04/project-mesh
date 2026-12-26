@@ -3,6 +3,8 @@ interface Props {
   /** Names the field where no visible label does. */
   label?: string;
   rows: number;
+  /** An empty field is an error, not a missing body. */
+  required?: boolean;
   value: string;
   onChange: (value: string) => void;
 }
@@ -18,12 +20,13 @@ function isJsonOrEmpty(text: string): boolean {
 }
 
 /** A text area whose form can be submitted only with valid JSON or nothing. */
-export function JsonField({ id, label, rows, value, onChange }: Props) {
+export function JsonField({ id, label, rows, required, value, onChange }: Props) {
   return (
     <textarea
       id={id}
       aria-label={label}
-      placeholder="JSON, or empty for no body"
+      placeholder={required ? "JSON" : "JSON, or empty for no body"}
+      required={required}
       rows={rows}
       spellCheck={false}
       value={value}

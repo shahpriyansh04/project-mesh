@@ -19,12 +19,13 @@ export function AddCopy({ service, onClose }: { service: string; onClose: () => 
     port: "",
     health_path: "/health",
   });
+  const [agent, setAgent] = useState(false);
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     run(async () => {
-      const copy = await api.addCopy({ ...form, port: Number(form.port) });
+      const copy = await api.addCopy({ ...form, port: Number(form.port), ...(agent && { agent: { enabled: true as const } }) });
       notify(`Added ${copy.service} on ${copy.node_name}. It takes traffic after its first health checks pass.`);
       onClose();
     });
@@ -87,6 +88,12 @@ export function AddCopy({ service, onClose }: { service: string; onClose: () => 
             onChange={(e) => set({ health_path: e.target.value })}
           />
         </div>
+        <label className="choice">
+          <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
+          <span>
+            It runs agent tasks<small>Each task may take 50 steps and 1 hour of running time. The config file can set other limits.</small>
+          </span>
+        </label>
         <Failure error={error} />
         <div className="buttons">
           <button type="button" onClick={onClose}>

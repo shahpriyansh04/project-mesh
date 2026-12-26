@@ -17,7 +17,8 @@ const hookPhases = { "": "", pending: "checking", notify: "notifying", finished:
 export function IdempotencyView() {
   const { idempotency, nodes } = useMesh();
   const { data, error, reload } = idempotency;
-  const [search, setSearch] = useState("");
+  // A task that waits for an outcome links to the request in question.
+  const [search, setSearch] = useState(() => new URLSearchParams(location.search).get("find") ?? "");
   const [resolving, setResolving] = useState<OpenRecord | null>(null);
   const now = useNow();
   const nodeName = (id: string) => nodes.find((n) => n.id === id)?.name ?? id;

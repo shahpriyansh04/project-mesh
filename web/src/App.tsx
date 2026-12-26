@@ -18,15 +18,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    setLoginRequiredHandler(() => setSession({ login_required: true, authenticated: false }));
+    // The node knows whether the whole dashboard needs a login or only decisions.
+    setLoginRequiredHandler(() => void load());
     void (async () => load())();
   }, [load]);
 
   if (session?.authenticated) {
     return (
       <Shell
-        {...(session.login_required && {
-          onLogout: () => setSession({ login_required: true, authenticated: false }),
+        session={session}
+        reloadSession={load}
+        {...((session.login_required || session.logged_in) && {
+          onLogout: () => (session.login_required ? setSession({ ...session, authenticated: false }) : void load()),
         })}
       />
     );

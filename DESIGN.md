@@ -48,10 +48,11 @@ Three steps: ground, panel, raised control. Panels have a hairline edge and a so
 
 ## Components
 
-- **Rail:** four sections. Further pages of a section are tabs. Below 860px it becomes a top bar.
+- **Rail:** five sections. An amber number is what waits for a person there. Further pages of a section are tabs. Below 860px it becomes a top bar.
 - **Request chart (`RequestField`):** one dot per request over the last 60 seconds, response time on a logarithmic scale from 0.1 ms to 1 s. A dashed line and a tint mark when a machine stopped answering.
 - **What runs where:** services against machines as columns up to five machines, as a list of copies beyond that. A row opens to its copies and their actions.
 - **Map:** each machine with its copies, and the counted requests between them. Up to five machines stand in fixed places with a line for each direction: thicker for more, dots that move only where requests can still go, red with a count once most fail. The lines go around the machines, never through them. More machines become tiles without lines. Beside it, a bar per service shows the share of its requests that each copy got; a striped part went to a copy that is down. A machine that does not report shows "No figures", and the page names it. One that has counted for less than the window, as after a restart, is named beside the switch in quiet text. Without current numbers there is a dash, never the last ones.
+- **Tasks:** those that wait for a person stand first, in a card with an amber edge. On the page of a task a dashed amber line parts the turns of its owners. Text from an agent or a tool goes through `Exact`: never as markup or a link, with hidden characters named in an amber box. It is cut in lists and opens on demand. The dialog that asks for approval shows all of it, above the buttons.
 - **Buttons:** one filled blue button per view at most. Destructive actions are red only in the dialog that confirms them.
 
 ## Terminal

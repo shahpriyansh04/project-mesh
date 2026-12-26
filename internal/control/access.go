@@ -104,10 +104,25 @@ type sessionKey struct{}
 
 // private requires a session where the node needs a login.
 func (s *Server) private(next apiFunc) apiFunc {
+	if !s.loginRequired {
+		return next
+	}
+	return s.loggedIn(next)
+}
+
+// decision requires a session whenever a password is set. Without one, any
+// program on this machine can decide.
+func (s *Server) decision(next apiFunc) apiFunc {
+	if !s.passwordSet() {
+		return next
+	}
+	return s.loggedIn(next)
+}
+
+func (s *Server) passwordSet() bool { return s.opts.PasswordHash != "" }
+
+func (s *Server) loggedIn(next apiFunc) apiFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if !s.loginRequired {
-			return next(w, r)
-		}
 		se := s.currentSession(r)
 		if se == nil {
 			return &apiError{http.StatusUnauthorized, "login_required", "log in first"}
@@ -125,10 +140,13 @@ func (s *Server) currentSession(r *http.Request) *session {
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
+	loggedIn := s.currentSession(r) != nil
 	return writeJSON(w, http.StatusOK, struct {
-		LoginRequired bool `json:"login_required"`
-		Authenticated bool `json:"authenticated"`
-	}{s.loginRequired, !s.loginRequired || s.currentSession(r) != nil})
+		LoginRequired      bool `json:"login_required"`
+		Authenticated      bool `json:"authenticated"`
+		DecisionsNeedLogin bool `json:"decisions_need_login"`
+		LoggedIn           bool `json:"logged_in"`
+	}{s.loginRequired, !s.loginRequired || loggedIn, !s.loginRequired && s.passwordSet(), loggedIn})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
@@ -138,7 +156,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(w, r, bodyLimit, &in); err != nil {
 		return err
 	}
-	if !s.loginRequired {
+	if !s.passwordSet() {
 		return noContent(w)
 	}
 	client := clientKey(r.RemoteAddr)
