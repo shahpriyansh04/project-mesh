@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/shahpriyansh04/project-mesh/internal/config"
+	"github.com/shahpriyansh04/project-mesh/internal/console"
 	"github.com/shahpriyansh04/project-mesh/internal/node"
 )
 
@@ -28,6 +29,13 @@ var version = "0.1.0"
 const usage = `Project Mesh, a small service mesh.
 
 Usage:
+  mesh [--config FILE]
+      In a terminal: set this machine up if needed, start its node and show the
+      live view.
+  mesh watch [--config FILE]
+      Show the live view of a node that already runs.
+  mesh status [--config FILE]
+      Print the health of the cluster, its machines and services once.
   mesh init [--config FILE] [--name NAME] [--advertise HOST]
       Create a cluster with this machine as its first node.
   mesh join --server HOST:PORT --token TOKEN [--config FILE] [--name NAME] [--advertise HOST] [--no-run]
@@ -37,11 +45,13 @@ Usage:
   mesh check-config [--config FILE]
       Check a config file.
   mesh hash-password
-      Read a dashboard password from standard input and print its hash.
+      Ask for a dashboard password, or read it from standard input, and print
+      its hash.
   mesh version
       Print the version.
 
---name and --advertise create the config file if it does not exist.
+--name and --advertise create the config file if it does not exist. In a
+terminal, mesh asks for what is missing.
 `
 
 func main() {
@@ -49,6 +59,10 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		if errors.Is(err, console.ErrCanceled) {
+			fmt.Fprintln(os.Stderr, "Stopped. Nothing else was changed.")
 			return
 		}
 		fmt.Fprintln(os.Stderr, "mesh:", err)
@@ -65,6 +79,13 @@ type options struct {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if isTerminal(stdin) && isTerminal(stdout) && (len(args) == 0 || args[0] == "-config" || strings.HasPrefix(args[0], "--config")) {
+		opts, err := parseFlags("", args, stderr)
+		if err != nil {
+			return err
+		}
+		return home(ctx, opts, stdin, stdout)
+	}
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, usage)
 		return errors.New("no command given")
@@ -78,8 +99,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		_, err := io.WriteString(stdout, usage)
 		return err
 	case "hash-password":
+		// The questions go to stderr, so that the hash can go to a file.
+		if isTerminal(stdin) && isTerminal(stderr) {
+			return askAndHash(ctx, stdin, stdout, stderr)
+		}
 		return hashPassword(stdin, stdout)
-	case "init", "join", "run", "check-config":
+	case "init", "join", "run", "check-config", "watch", "status":
 	default:
 		return fmt.Errorf("unknown command %q; see \"mesh help\"", command)
 	}
@@ -87,9 +112,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return err
 	}
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: opts.logLevel}))
 	if command == "init" || command == "join" {
-		if err := ensureConfig(opts, stdout); err != nil {
+		if opts, err = prepare(ctx, command, opts, stdin, stdout); err != nil {
 			return err
 		}
 	}
@@ -97,7 +121,31 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return err
 	}
+	return execute(ctx, command, opts, cfg, stdin, stdout, stderr)
+}
+
+// prepare completes the options of init and join, and creates the config file.
+func prepare(ctx context.Context, command string, o options, stdin io.Reader, stdout io.Writer) (options, error) {
+	if isTerminal(stdin) && isTerminal(stdout) {
+		var err error
+		if o, err = askMissing(ctx, command, o, terminal(stdin, stdout)); err != nil {
+			return o, err
+		}
+	}
+	if command == "join" && (o.server == "" || o.token == "") {
+		return o, errors.New("join needs --server and --token")
+	}
+	return o, ensureConfig(o, stdout)
+}
+
+// execute runs a command that has its options and its config.
+func execute(ctx context.Context, command string, opts options, cfg config.Config, stdin io.Reader, stdout, stderr io.Writer) error {
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: opts.logLevel}))
 	switch command {
+	case "watch":
+		return watch(ctx, cfg, stdin, stdout)
+	case "status":
+		return status(ctx, cfg, stdin, stdout)
 	case "check-config":
 		_, err := fmt.Fprintln(stdout, "config is valid")
 		return err
@@ -117,7 +165,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 func parseFlags(command string, args []string, stderr io.Writer) (options, error) {
 	var o options
-	fl := flag.NewFlagSet("mesh "+command, flag.ContinueOnError)
+	fl := flag.NewFlagSet(strings.TrimSpace("mesh "+command), flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	fl.StringVar(&o.config, "config", "mesh.yaml", "config file")
 	fl.TextVar(&o.logLevel, "log-level", slog.LevelInfo, "debug, info, warn or error")
@@ -135,9 +183,6 @@ func parseFlags(command string, args []string, stderr io.Writer) (options, error
 	}
 	if fl.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", fl.Arg(0))
-	}
-	if command == "join" && (o.server == "" || o.token == "") {
-		return o, errors.New("join needs --server and --token")
 	}
 	return o, nil
 }
@@ -187,7 +232,10 @@ func hashPassword(stdin io.Reader, stdout io.Writer) error {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("read password: %w", err)
 	}
-	password := strings.TrimRight(line, "\r\n")
+	return printHash(strings.TrimRight(line, "\r\n"), stdout)
+}
+
+func printHash(password string, stdout io.Writer) error {
 	if len(password) < 8 {
 		return errors.New("the password needs at least 8 characters")
 	}
