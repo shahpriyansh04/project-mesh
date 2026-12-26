@@ -82,8 +82,9 @@ export class FakeMesh {
     const copies = [...this.copies.values()].filter((c) => c.service === task.agent && c.node.alive);
     const copy = copies.find((c) => c.id !== task.ownerCopy) ?? copies[0];
     if (!copy) return void setTimeout(() => this.#schedule(task), 20).unref();
-    Object.assign(task, { state: 'running', ownerCopy: copy.id, owner: copy.node, token: randomUUID(), progress: false });
+    Object.assign(task, { state: 'running', ownerCopy: copy.id, owner: copy.node, progress: false });
     task.turn++;
+    task.token = `${task.turn}.${randomUUID()}`;
     this.#run(task, task.turn, copy);
   }
 
@@ -140,6 +141,7 @@ export class FakeMesh {
     if (req.headers['content-type'] !== 'application/json') throw new ApiError(415, 'unsupported_media_type');
     const body = JSON.parse(await read(req));
     if (this.#takeFault(n, 'unavailable')) throw new ApiError(503, 'no_quorum');
+    if (this.#takeFault(n, 'starting')) return json(res, 503, {}); // the node has just started
     if (this.#takeFault(n, 'break_before')) return req.socket.destroy();
 
     const turn = task.turn;
@@ -160,7 +162,7 @@ export class FakeMesh {
   // begin_step, with the checks in the order of the contract.
   #begin(task, n, body, authorization) {
     if (authorization !== `Bearer ${task.token}`) {
-      const earlier = this.runs.some((r) => r.body.task_id === task.id && authorization === `Bearer ${r.body.token}`);
+      const earlier = Number(/^Bearer (\d+)\./.exec(authorization)?.[1]) < task.turn;
       throw earlier ? new ApiError(409, 'not_owner') : new ApiError(401, 'bad_token');
     }
     if (task.state.startsWith('waiting')) throw new ApiError(409, 'task_paused');
@@ -219,7 +221,9 @@ export class FakeMesh {
     let record = this.#records.get(key);
     if (record?.unknown) {
       const rule = this.#rule(step.request);
-      if (rule?.check && !rule.repeatable) {
+      const repeatable = rule?.repeatable || method === 'GET' || method === 'HEAD';
+      if (!repeatable && !rule?.check) throw new ApiError(500, 'needs_a_person');
+      if (!repeatable) {
         const res = await this.#dispatch('GET', rule.check.target.replace('{key}', encodeURIComponent(key)));
         const verdict = JSON.parse(res.body);
         if (verdict.outcome === 'completed') {
@@ -254,7 +258,7 @@ export class FakeMesh {
     if (step && req.method === 'POST') return this.#step(node, req, res, step[1], Number(step[2]));
     if (req.url === '/_mesh/tasks' && req.method === 'POST') {
       const { agent, input, limits } = JSON.parse(await read(req));
-      return json(res, 201, { task: this.#view(this.start(agent, input, limits)) });
+      return json(res, 201, this.#view(this.start(agent, input, limits)));
     }
     const answer = await this.#dispatch(req.method, req.url, await read(req), req.headers['idempotency-key']);
     res.writeHead(answer.status, { 'Content-Type': answer.type });

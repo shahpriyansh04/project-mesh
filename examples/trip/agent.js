@@ -20,6 +20,8 @@ notAProgram(import.meta.url);
 
 const FIRST_DELAY_MS = 200;
 const MAX_DELAY_MS = 5000;
+// How long a step waits for a service that is not registered. It may be restarting.
+const UNKNOWN_SERVICE_MS = 60_000;
 
 // Why a run is over although the agent did not finish. It is no failure: the
 // mesh already knows, and gives the task to a new owner if it has to go on.
@@ -27,7 +29,7 @@ const RUN_OVER = {
   task_paused: 'the task waits for a person',
   task_stopped: 'the task was stopped',
   not_owner: 'the task has a new owner',
-  bad_token: 'the task has a new owner',
+  bad_token: 'the mesh does not know the token of this run',
   step_mismatch: 'the step differs from the saved one, so the task has failed',
 };
 const BAD_CALL = [400, 404, 413];
@@ -142,6 +144,7 @@ class Task {
   // Sends the step until it has an answer. Sending it again is always safe.
   async #send(name, step) {
     const label = `step ${this.#next}: ${name}`;
+    let giveUpAt = 0; // set once the service turns out to be unknown
     for (let delay = FIRST_DELAY_MS; ; delay = Math.min(2 * delay, MAX_DELAY_MS)) {
       if (this.#end) throw this.#end;
       if (this.#closed.aborted) this.#stop('the mesh closed the connection', 200, { paused: true });
@@ -149,14 +152,24 @@ class Task {
       try {
         const res = await post(`${this.#url}/${this.#next}`, this.#token, JSON.stringify(step), this.#closed);
         if (res.status === 200) return this.#finished(label, JSON.parse(res.text));
-        if (res.status < 500) this.#rejected(label, res);
-        problem = res.code ?? `status ${res.status}`;
+        if (res.code === 'unknown_service') {
+          // Nothing was saved, so the step can be sent again.
+          const { service } = step.call;
+          if (giveUpAt === 0) {
+            giveUpAt = Date.now() + UNKNOWN_SERVICE_MS;
+            this.log(`${label}: the service ${service} is not registered, waiting up to ${UNKNOWN_SERVICE_MS / 1000} s for it`);
+          } else if (Date.now() >= giveUpAt) {
+            const reason = `${label}: the service ${service} is not registered`;
+            this.#stop(reason, 200, { error: reason });
+          }
+        } else if (res.status < 500) this.#rejected(label, res);
+        else problem = res.code ?? `status ${res.status}`;
       } catch (err) {
         if (err instanceof RunEnd || err instanceof RefusedError) throw err;
         problem = err.code ?? err.message;
       }
       if (this.#closed.aborted) continue;
-      this.log(`${label}: ${problem}, trying again`);
+      if (problem) this.log(`${label}: ${problem}, trying again`);
       await sleep(delay, undefined, { signal: this.#closed }).catch(() => {});
     }
   }
