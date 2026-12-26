@@ -7,9 +7,10 @@
 //   - A request is sent only by the attempt whose Begin was committed, once,
 //     and its first byte only within beginWindow of asking for it, wherever the
 //     service runs (core.DispatchRequest.StartBy).
-//   - The leader calls no check hook sooner than orphanGrace after it first saw
-//     the attempt. orphanGrace is longer than beginWindow, so by then the
-//     attempt was already sent or never will be.
+//   - The leader calls no check hook, and allows no retry of a repeatable
+//     request, sooner than orphanGrace after it first saw the attempt.
+//     orphanGrace is longer than beginWindow, so by then the attempt was
+//     already sent or never will be.
 package idempotency
 
 import (
@@ -122,8 +123,9 @@ func (p *Protector) Close(ctx context.Context) error {
 
 // attempt is one try to run a request.
 type attempt struct {
-	id  string
-	key core.RecordKey
+	id      string
+	key     core.RecordKey
+	timeout time.Duration
 	// fallback is the outcome to save when the handler ends without a verdict,
 	// that is, when it panics.
 	fallback verdict
@@ -131,8 +133,8 @@ type attempt struct {
 	handed bool
 }
 
-func (p *Protector) start(key core.RecordKey) (*attempt, *meshError) {
-	a := &attempt{id: rand.Text(), key: key, fallback: verdict{kind: notSent}}
+func (p *Protector) start(key core.RecordKey, timeout time.Duration) (*attempt, *meshError) {
+	a := &attempt{id: rand.Text(), key: key, timeout: timeout, fallback: verdict{kind: notSent}}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -159,9 +161,18 @@ func (p *Protector) finish(id string) {
 	p.attempts.Done()
 }
 
+func (p *Protector) timeout(rule *core.Rule) time.Duration {
+	if rule != nil && rule.TimeoutMS > 0 {
+		return time.Duration(rule.TimeoutMS) * time.Millisecond
+	}
+	return p.opts.RequestTimeout
+}
+
 // ServeProtected implements core.Protector. It panics with
 // http.ErrAbortHandler when a response too large to buffer breaks off after its
-// start was sent, because only a cut connection tells the client.
+// start was sent, or cannot be written to w, because only a cut connection
+// tells the client. r need not come from a server: its method, URL, header and
+// body are enough, and w needs no optional interfaces.
 func (p *Protector) ServeProtected(w http.ResponseWriter, r *http.Request, req core.ProtectedRequest) core.ProtectedResult {
 	body, fail := p.readBody(w, r)
 	if fail != nil {
@@ -175,7 +186,7 @@ func (p *Protector) ServeProtected(w http.ResponseWriter, r *http.Request, req c
 		(&meshError{http.StatusBadRequest, "bad_key", "the key, path and query must be valid UTF-8, and the key not empty"}).write(w)
 		return core.ProtectedResult{}
 	}
-	a, fail := p.start(key)
+	a, fail := p.start(key, p.timeout(req.Rule))
 	if fail != nil {
 		fail.write(w)
 		return core.ProtectedResult{}
@@ -232,7 +243,7 @@ func (p *Protector) begin(
 	defer cancel()
 	res, err := p.opts.Client.Begin(bctx, state.BeginParams{
 		Key: a.key, Fingerprint: hash, AttemptID: a.id,
-		OwnerNode: p.opts.NodeID, OwnerSession: p.opts.Session,
+		OwnerNode: p.opts.NodeID, OwnerSession: p.opts.Session, TimeoutMS: a.timeout.Milliseconds(),
 	})
 	if err != nil {
 		if errors.Is(err, core.ErrNoLeader) || errors.Is(err, core.ErrInvalid) {
@@ -302,7 +313,7 @@ func answerRepeat(w http.ResponseWriter, r *http.Request, res state.BeginResult)
 
 // execute sends the request once and records what became of it.
 func (p *Protector) execute(ctx context.Context, w http.ResponseWriter, r *http.Request, a *attempt, out core.DispatchRequest) core.ProtectedResult {
-	dctx, cancel := context.WithTimeout(ctx, p.opts.RequestTimeout)
+	dctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	out.Request = out.Request.WithContext(dctx)
 	a.fallback = verdict{kind: unknown, reason: "the node failed while handling the request"}

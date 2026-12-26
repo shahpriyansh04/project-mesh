@@ -89,6 +89,7 @@ type beginRecord struct {
 	AttemptID    string         `json:"attempt_id"`
 	OwnerNode    core.NodeID    `json:"owner_node"`
 	OwnerSession string         `json:"owner_session"`
+	TimeoutMS    int64          `json:"timeout_ms,omitempty"`
 	Now          time.Time      `json:"now"`
 }
 
@@ -115,7 +116,7 @@ func (c beginRecord) apply(d *data) (any, error) {
 	r := core.Record{
 		Key: c.Key, State: core.RecordInProgress, Fingerprint: c.Fingerprint,
 		AttemptID: c.AttemptID, OwnerNode: c.OwnerNode, OwnerSession: c.OwnerSession,
-		CreatedAt: c.Now, UpdatedAt: c.Now,
+		TimeoutMS: c.TimeoutMS, CreatedAt: c.Now, UpdatedAt: c.Now,
 	}
 	d.putRecord(r)
 	return BeginResult{BeginAcquired, r}, nil

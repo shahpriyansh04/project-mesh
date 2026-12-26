@@ -29,7 +29,7 @@
 
 ## Request path
 
-1. A client calls `http://<proxy>/<service>/<path>` on any node.
+1. A client calls `http://<proxy>/<service>/<path>` on any node. Paths below `/_mesh/` belong to the mesh itself, see [AGENT_TASKS.md](AGENT_TASKS.md).
 2. Without an `Idempotency-Key`, the proxy dispatches to a healthy copy. A failed `GET` or `HEAD` is sent once more, to another copy.
 3. With a key, whatever the method, `core.Protector` takes over and uses `core.Dispatcher` for one single attempt.
 4. The dispatcher picks round-robin among copies that are registered, announced healthy, and on a node that is not draining and not dead. Copies on suspected nodes are used only if no other is left.
@@ -61,10 +61,10 @@
 
 - The fingerprint is `hex(sha256(body))`, followed by `?` and the raw query when there is one.
 - A client that disconnects does not cancel a protected request that has been sent. The attempt runs to its own timeout so that its outcome is recorded.
-- The leader marks an in-progress record unknown when its owner is dead in gossip for 5 s, when the owner has a new session, or when it is older than twice the request timeout plus 30 s. A late result from the same attempt still completes it.
-- Nothing is sent later than 4 s after the attempt was asked for. The limit is checked at the first write to the service, on the node that owns the copy. A check hook runs only once the leader has known the attempt for 5 s. So a hook never judges a request that is still on its way.
+- The leader marks an in-progress record unknown when its owner is dead in gossip for 5 s, when the owner has a new session, or when it is older than twice its own time limit plus 30 s. That limit is the timeout of the endpoint rule, or else the request timeout, and is part of the record. A late result from the same attempt still completes it.
+- Nothing is sent later than 4 s after the attempt was asked for. The limit is checked at the first write to the service, on the node that owns the copy. A check hook runs, and a repeatable request may be retried, only once the leader has known the attempt for 5 s. So neither happens while a request is still on its way.
 - A node aborts a record only if it knows that it never sent the request. It never concludes that from the record being absent or old.
-- The leader runs the hooks. A check that is not configured goes straight to notify; a rule without hooks goes to `finished`.
+- The leader runs the hooks. If the endpoint rule is `repeatable`, it calls none and allows a retry. A check that is not configured goes straight to notify; a rule without hooks goes to `finished`.
 - Saved bodies take at most 256 MB per node. Beyond that the oldest are dropped, on all nodes alike; their records stay, so repeats are still recognized.
 - An unknown record is kept until a hook, a late result or an operator settles it. Dropping it could run a request twice.
 
@@ -84,7 +84,7 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 
 | Code | Status |
 | --- | --- |
-| `unknown_service` | 404 |
+| `unknown_service`, `not_found` | 404 |
 | `no_healthy_copy`, `no_quorum`, `draining` | 503 |
 | `upstream_error` | 502 |
 | `timeout` | 504 |

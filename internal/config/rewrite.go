@@ -27,7 +27,7 @@ func Rewrite(raw []byte, copies []core.ServiceCopy, rules []core.Rule) ([]byte, 
 	}
 	services := make([]Service, 0, len(copies))
 	for _, c := range copies {
-		services = append(services, Service{Name: c.Service, Address: c.Address, Port: c.Port, HealthPath: c.HealthPath})
+		services = append(services, serviceFromCore(c))
 	}
 	ruleMap := make(map[string]Rule, len(rules))
 	for _, r := range rules {

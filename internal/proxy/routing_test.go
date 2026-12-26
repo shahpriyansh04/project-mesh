@@ -210,6 +210,9 @@ func TestErrorResponses(t *testing.T) {
 		{"POST", "/pay/x", []string{"Idempotency-Key", strings.Repeat("k", 256)}, 400, "bad_key"},
 		{"POST", "/pay/x", []string{"Idempotency-Key", strings.Repeat("k", 255)}, 200, ""},
 		{"POST", "/pay/x", []string{"Idempotency-Key", "a", "Idempotency-Key", "a"}, 400, "bad_key"},
+		{"POST", "/pay/x", []string{"Idempotency-Key", core.StepKey("t", 1)}, 400, "bad_key"},
+		{"GET", "/pay/x", []string{"Idempotency-Key", core.TaskKeyPrefix}, 400, "bad_key"},
+		{"POST", "/pay/x", []string{"Idempotency-Key", "my-mesh-task-1"}, 200, ""},
 		{"GET", "/pay/x", []string{"Connection", "Upgrade", "Upgrade", "websocket"}, 501, "upgrade_unsupported"},
 		{"GET", "/pay/x", []string{"Connection", "Upgrade, HTTP2-Settings", "Upgrade", "h2c", "HTTP2-Settings", "x"}, 200, ""},
 	}
