@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+package mesh.v1;
+
+option go_package = "github.com/shahpriyansh04/project-mesh/internal/gen/meshv1;meshv1";
+
+// RaftService carries consensus messages. Implemented by internal/raft.
+service RaftService {
+  rpc RequestVote(RequestVoteRequest) returns (RequestVoteResponse);
+  rpc AppendEntries(AppendEntriesRequest) returns (AppendEntriesResponse);
+  // InstallSnapshot streams one snapshot; the first message carries the metadata.
+  rpc InstallSnapshot(stream InstallSnapshotRequest) returns (InstallSnapshotResponse);
+  // TimeoutNow makes the receiver start an election at once (leadership transfer).
+  rpc TimeoutNow(TimeoutNowRequest) returns (TimeoutNowResponse);
+  // Propose forwards a command from a follower to the leader.
+  rpc Propose(ProposeRequest) returns (ProposeResponse);
+  // ReadIndex returns the commit index after the leader confirms its majority.
+  rpc ReadIndex(ReadIndexRequest) returns (ReadIndexResponse);
+}
+
+message RequestVoteRequest {
+  uint64 term = 1;
+  string candidate_id = 2;
+  uint64 last_log_index = 3;
+  uint64 last_log_term = 4;
+  // A pre-vote asks whether an election could be won, without changing terms.
+  bool pre_vote = 5;
+  // Set when the election was started by a leadership transfer.
+  bool leadership_transfer = 6;
+}
+
+message RequestVoteResponse {
+  uint64 term = 1;
+  bool vote_granted = 2;
+}
+
+enum EntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  ENTRY_TYPE_COMMAND = 1;
+  ENTRY_TYPE_NOOP = 2;
+  ENTRY_TYPE_CONFIG = 3;
+}
+
+message Entry {
+  uint64 index = 1;
+  uint64 term = 2;
+  EntryType type = 3;
+  bytes data = 4;
+}
+
+message Server {
+  string id = 1;
+  string addr = 2;
+  bool voter = 3;
+}
+
+message Configuration {
+  repeated Server servers = 1;
+}
+
+message AppendEntriesRequest {
+  uint64 term = 1;
+  string leader_id = 2;
+  uint64 prev_log_index = 3;
+  uint64 prev_log_term = 4;
+  repeated Entry entries = 5;
+  uint64 leader_commit = 6;
+}
+
+message AppendEntriesResponse {
+  uint64 term = 1;
+  bool success = 2;
+  // On rejection: where the leader should continue from.
+  uint64 conflict_index = 3;
+  uint64 conflict_term = 4;
+  uint64 last_log_index = 5;
+}
+
+message SnapshotMeta {
+  uint64 last_included_index = 1;
+  uint64 last_included_term = 2;
+  Configuration configuration = 3;
+  uint64 size = 4;
+  bytes sha256 = 5;
+}
+
+message InstallSnapshotRequest {
+  uint64 term = 1;
+  string leader_id = 2;
+  SnapshotMeta meta = 3;
+  bytes chunk = 4;
+}
+
+message InstallSnapshotResponse {
+  uint64 term = 1;
+}
+
+message TimeoutNowRequest {
+  uint64 term = 1;
+  string leader_id = 2;
+}
+
+message TimeoutNowResponse {
+  uint64 term = 1;
+}
+
+enum ProposeStatus {
+  PROPOSE_STATUS_UNSPECIFIED = 0;
+  PROPOSE_STATUS_COMMITTED = 1;
+  // The command was certainly not committed.
+  PROPOSE_STATUS_NOT_LEADER = 2;
+  // The command may or may not be committed.
+  PROPOSE_STATUS_UNKNOWN = 3;
+}
+
+message ProposeRequest {
+  bytes command = 1;
+}
+
+message ProposeResponse {
+  ProposeStatus status = 1;
+  bytes result = 2;
+  string leader_id = 3;
+}
+
+message ReadIndexRequest {}
+
+message ReadIndexResponse {
+  uint64 index = 1;
+}
+
+// ForwardService runs a request on a copy registered to the receiving node.
+// Implemented by internal/proxy.
+service ForwardService {
+  // Both directions send one head message, then body chunks, then half-close.
+  rpc Forward(stream ForwardRequest) returns (stream ForwardResponse);
+}
+
+message HeaderField {
+  string name = 1;
+  repeated string values = 2;
+}
+
+message ForwardRequestHead {
+  string copy_id = 1;
+  string method = 2;
+  string path = 3;
+  string raw_query = 4;
+  repeated HeaderField headers = 5;
+  int64 content_length = 6;
+  // Milliseconds left to send the first byte to the service. Later the request
+  // must not be sent. 0 means no limit. The time counts from the arrival of
+  // this message or, if the call has the metadata "mesh-start-check", from the
+  // moment the receiver sent its stream header, so transit cannot extend it.
+  int64 start_within_ms = 7;
+}
+
+message ForwardRequest {
+  oneof payload {
+    ForwardRequestHead head = 1;
+    bytes chunk = 2;
+  }
+}
+
+message ForwardResponseHead {
+  int32 status_code = 1;
+  repeated HeaderField headers = 2;
+  int64 content_length = 3;
+}
+
+message ForwardFailure {
+  // True when the service certainly did not see the request.
+  bool not_sent = 1;
+  bool timeout = 2;
+  string message = 3;
+}
+
+message ForwardResponse {
+  oneof payload {
+    ForwardResponseHead head = 1;
+    bytes chunk = 2;
+    ForwardFailure failure = 3;
+  }
+}
+
+// ClusterService handles joining and leaving. Implemented by internal/cluster.
+service ClusterService {
+  // Join is the only call accepted without a client certificate.
+  rpc Join(JoinRequest) returns (JoinResponse);
+  // RemoveNode drains and removes a node. Followers forward it to the leader.
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // Announce updates the caller's registry entry. Any member accepts it, so a
+  // node whose address changed can be found again before it knows the leader.
+  // The node ID comes from the client certificate.
+  rpc Announce(AnnounceRequest) returns (AnnounceResponse);
+  // InFlight reports the requests a draining node is still serving.
+  rpc InFlight(InFlightRequest) returns (InFlightResponse);
+}
+
+message JoinRequest {
+  string token = 1;
+  string node_id = 2;
+  string name = 3;
+  string version = 4;
+  string peer_addr = 5;
+  string gossip_addr = 6;
+  bytes csr_der = 7;
+}
+
+message JoinResponse {
+  bytes certificate_der = 1;
+  bytes ca_certificate_der = 2;
+  bytes gossip_key = 3;
+  string cluster_id = 4;
+  repeated Peer peers = 5;
+}
+
+message Peer {
+  string id = 1;
+  string peer_addr = 2;
+  string gossip_addr = 3;
+}
+
+message RemoveNodeRequest {
+  string node_id = 1;
+}
+
+message RemoveNodeResponse {}
+
+message AnnounceRequest {
+  string name = 1;
+  string version = 2;
+  string peer_addr = 3;
+  string gossip_addr = 4;
+}
+
+message AnnounceResponse {}
+
+message InFlightRequest {}
+
+message InFlightResponse {
+  int64 requests = 1;
+}
