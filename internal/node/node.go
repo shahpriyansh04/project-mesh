@@ -29,6 +29,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/raft"
 	"github.com/shahpriyansh04/project-mesh/internal/rpc"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 // ErrRemoved is returned by Run when the cluster has removed this node.
@@ -62,6 +63,7 @@ type Node struct {
 	protector  *idempotency.Protector
 	resolver   *idempotency.Resolver
 	checker    *health.Checker
+	traffic    *traffic.Recorder
 	cluster    *cluster.Manager
 	control    *control.Server
 	sync       *configSync
@@ -114,8 +116,9 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 		return nil, fmt.Errorf("create gossip: %w", err)
 	}
 
+	n.traffic = traffic.NewRecorder(time.Now)
 	n.dispatcher = proxy.NewDispatcher(proxy.DispatcherOptions{
-		NodeID: self.ID, Store: n.store, Membership: n.gossip, Peers: n.pool,
+		NodeID: self.ID, Store: n.store, Membership: n.gossip, Peers: n.pool, Traffic: n.traffic,
 	})
 	n.protector = idempotency.NewProtector(idempotency.Options{
 		NodeID: self.ID, Session: session, Store: n.store, Client: n.client, Dispatcher: n.dispatcher,
@@ -148,6 +151,7 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 	n.raft.Register(n.server)
 	n.cluster.Register(n.server)
 	meshv1.RegisterForwardServiceServer(n.server, proxy.NewForwardServer(n.dispatcher))
+	meshv1.RegisterTrafficServiceServer(n.server, traffic.NewServer(n.traffic))
 	return n, n.newControl(path, version, bus, faults)
 }
 
