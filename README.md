@@ -1,6 +1,6 @@
 # Project Mesh
 
-A small service mesh that runs on a few ordinary machines, without Kubernetes. Services in any language call each other through a local node. The mesh finds a healthy copy, keeps working when a machine dies, and stops retries that carry an `Idempotency-Key` from running twice.
+A small service mesh that runs on a few ordinary machines, without Kubernetes. Services in any language call each other through a local node. The mesh finds a healthy copy, keeps working when a machine dies, and stops retries that carry an `Idempotency-Key` from running twice. It also runs AI agents whose work survives a crash: when the machine of an agent dies, another one continues after the last finished step.
 
 It is one Go binary for macOS, Windows and Linux, with its own Raft implementation and a dashboard built in. It is a learning project, not production software.
 
@@ -25,7 +25,7 @@ make demo
 
 This starts three nodes and the [sample services](services/README.md), and prints a request to send and a node to kill. The dashboards are on ports 8181 to 8183.
 
-On a Mac without Go, use the package that `make macos` builds. It holds the program and three [example services](examples/README.md) for Node.js that register themselves.
+On a Mac without Go, use the package that `make macos` builds. It holds the program and the [example services](examples/README.md) for Node.js, which register themselves.
 
 ## Run it on three laptops
 
@@ -69,6 +69,20 @@ Call `http://localhost:8080/<service>/<path>` on any node.
 | `mesh run` | Runs the node and logs to the terminal, for services and scripts |
 
 A node that `mesh` starts stops when you quit, and logs to `mesh.log` in its data directory. `mesh help` lists all commands. Questions appear only in a terminal, so scripts pass flags as before.
+
+## Run AI agents
+
+An agent is a service that you write, for example in Node.js. It calls models and tools as numbered steps through its node, and the mesh saves each step on a majority of nodes.
+
+- **Takeover:** when the agent or its machine dies, another copy gets the finished steps back and goes on. A finished booking is not made again.
+- **Approval:** a rule with `approval: required` holds a step until a person allows it on the Tasks page of the dashboard.
+- **Limits:** a task stops at its limit of steps, tokens or running time, or when you cancel it.
+
+```sh
+scripts/agent-demo.sh
+```
+
+This starts three nodes, lets an agent book a trip, kills its machine and shows that there is exactly one booking. It needs Node.js 20 and Go, but no account with an AI provider: the model is a script. [examples/README.md](examples/README.md) shows how to do it by hand and with a real model, and [AGENT_TASKS.md](docs/AGENT_TASKS.md) describes the interface.
 
 ## Configure it
 
@@ -125,6 +139,9 @@ Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) hold
 - Requests are buffered to be hashed if they carry a key (10 MB at most). Saved responses are limited to 1 MB each and 256 MB in total, and kept for 24 hours.
 - Every member holds the cluster's CA key, so that any of them can admit a node. Treat each data directory as a secret, and create a new cluster if a machine is stolen: removing a node does not take the key away from it.
 - Gossip keys and certificates are not rotated.
+- An agent must take the same steps in the same order when it runs again. A tool must accept an `Idempotency-Key` or offer a check, or a lost answer waits for a person.
+- Approval guards against mistakes, not against malware: a program that can edit `mesh.yaml` can change the rules.
+- Upgrade all nodes before you start the first agent task.
 
 ## Development
 
@@ -132,7 +149,7 @@ Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) hold
 | --- | --- |
 | `make check` | Lint and race tests |
 | `make e2e` | End-to-end tests with real processes, one or more per requirement |
-| `make fault` | 100 randomized fault runs, checked with Porcupine |
+| `make fault` | 200 randomized fault runs: 100 with keyed requests, checked with Porcupine, and 100 with agent tasks |
 | `make bench` | Measures and writes `docs/RESULTS.md` (needs k6 and Nginx) |
 | `make web` | Rebuilds the dashboard |
 
