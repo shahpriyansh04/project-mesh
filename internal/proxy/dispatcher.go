@@ -26,7 +26,7 @@ import (
 type Dispatcher struct {
 	opts  DispatcherOptions
 	local *localCaller
-	next  sync.Map // service name to *atomic.Uint64, the round-robin position
+	next  sync.Map // turnKey to *atomic.Uint64, the round-robin position
 
 	ingress   atomic.Int64 // requests inside Handler
 	forwarded atomic.Int64 // requests inside ForwardServer
@@ -95,6 +95,13 @@ func (d *Dispatcher) liveness(id core.NodeID) core.Liveness {
 	return d.opts.Membership.Liveness(id)
 }
 
+// turnKey separates retries from first attempts. If they shared a position, a
+// failing copy could get every first attempt and a working one every retry.
+type turnKey struct {
+	service string
+	retry   bool
+}
+
 func (d *Dispatcher) pick(service string, exclude []core.CopyID) (core.ServiceCopy, error) {
 	copies := d.opts.Store.CopiesOf(service)
 	if len(copies) == 0 {
@@ -104,9 +111,10 @@ func (d *Dispatcher) pick(service string, exclude []core.CopyID) (core.ServiceCo
 	if len(candidates) == 0 {
 		return core.ServiceCopy{}, fmt.Errorf("%w: %w: %s", core.ErrNotSent, core.ErrNoHealthyCopy, service)
 	}
-	counter, ok := d.next.Load(service)
+	key := turnKey{service, len(exclude) > 0}
+	counter, ok := d.next.Load(key)
 	if !ok {
-		counter, _ = d.next.LoadOrStore(service, new(atomic.Uint64))
+		counter, _ = d.next.LoadOrStore(key, new(atomic.Uint64))
 	}
 	n := counter.(*atomic.Uint64).Add(1) - 1
 	return candidates[n%uint64(len(candidates))], nil

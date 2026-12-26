@@ -135,8 +135,7 @@ func inbound(r *http.Request) (string, *http.Request) {
 }
 
 func (h *Handler) serveUnprotected(w http.ResponseWriter, r *http.Request, service string, event *events.Request) {
-	clientCtx := r.Context()
-	ctx, cancel := context.WithTimeout(clientCtx, h.opts.Config.RequestTimeout.Std())
+	ctx, cancel := context.WithTimeout(r.Context(), h.opts.Config.RequestTimeout.Std())
 	defer cancel()
 
 	var body *ingressBody
@@ -153,7 +152,7 @@ func (h *Handler) serveUnprotected(w http.ResponseWriter, r *http.Request, servi
 
 	resp, err := h.dispatch(ctx, r, service, event)
 	if err != nil {
-		if clientCtx.Err() != nil || body.failed() {
+		if clientGone(ctx) || body.failed() {
 			panic(http.ErrAbortHandler) // nobody is left to read an answer
 		}
 		h.opts.Logger.Warn("request failed", "service", service, "method", r.Method, "copy", event.Copy, "error", err)
@@ -162,13 +161,18 @@ func (h *Handler) serveUnprotected(w http.ResponseWriter, r *http.Request, servi
 	}
 	defer func() { _ = resp.Body.Close() }() // read errors are handled below
 	if err := writeResponse(w, resp); err != nil {
-		if clientCtx.Err() == nil {
+		if !clientGone(ctx) {
 			h.opts.Logger.Warn("response cut off", "service", service, "method", r.Method, "copy", event.Copy, "error", err)
 		}
 		// Closing the connection is the only way to tell the client.
 		panic(http.ErrAbortHandler)
 	}
 }
+
+// clientGone reports that the request's context ended because the client left.
+// The context of the original request does not tell: net/http also cancels it
+// when ingressBody interrupts a read after the timeout.
+func clientGone(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
 
 // dispatch sends the request, and once more to another copy if it is a GET or
 // HEAD that failed before a response arrived.
