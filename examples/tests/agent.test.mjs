@@ -79,7 +79,7 @@ test('steps are numbered, and results come back parsed', async (t) => {
   assert.deepEqual(task.steps.map((s) => s.number), [1, 2, 3]);
 });
 
-for (const kind of ['unavailable', 'break_before', 'break_after', 'break_half']) {
+for (const kind of ['unavailable', 'starting', 'break_before', 'break_after', 'break_half']) {
   test(`a step is sent again after ${kind}`, async (t) => {
     const { mesh, calls, finish } = await setup(t, async (task) => {
       await task.call('tool', 'POST', '/one', {});
@@ -170,6 +170,38 @@ test('an earlier turn ends without a result', async (t) => {
   await finish(task);
 });
 
+test('a wrong token ends the run without a result', async (t) => {
+  const { mesh } = await setup(t, (task) => task.call('tool', 'GET', '/'));
+  const task = mesh.start('agent');
+  task.token = `${task.turn}.other`; // before the agent sends its first step
+  await until('the first run ends', () => mesh.runs[0].answer);
+  assert.deepEqual(mesh.runs[0].answer, { paused: true });
+  mesh.cancel(task);
+});
+
+test('a service that stays unknown fails the task after a minute', async (t) => {
+  const { mesh, finish } = await setup(t, async (task) => {
+    // An agent that catches this error must not go on: a later run could then
+    // take other steps.
+    await task.call('nobody', 'GET', '/').catch(() => {});
+    return 'went on';
+  });
+  let later = 0;
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + later);
+  const logged = () => console.log.mock.calls.filter((c) => /not registered, waiting/.test(c.arguments[0])).length;
+  const task = mesh.start('agent');
+  await until('the agent waits', logged);
+  later = 59_000;
+  await new Promise((resolve) => setTimeout(resolve, 700)); // at least two more attempts
+  assert.equal(task.state, 'running');
+  assert.equal(logged(), 1);
+  later = 60_000;
+  await finish(task);
+  assert.equal(task.state, 'failed');
+  assert.equal(task.reason, 'step 1: GET nobody/: the service nobody is not registered');
+});
+
 test('a step that differs from the saved one ends the run', async (t) => {
   const { mesh, finish } = await setup(t, async (task) => {
     await task.call('tool', 'GET', `/${task.turn}`);
@@ -204,15 +236,10 @@ test('a cancelled task stops the run at once', async (t) => {
 test('mistakes of the agent fail the task with a clear reason', async (t) => {
   const { mesh, finish } = await setup(t, async (task) => {
     if (task.input === 'throws') throw new Error('my own bug');
-    if (task.input === 'service') {
-      // Nothing is saved for such a call, so going on would not be repeatable.
-      await task.call('nobody', 'GET', '/').catch(() => {});
-      return 'went on';
-    }
     return task.call('tool', 'GET', 'no-slash');
   });
   for (const [input, reason] of [
-    ['throws', /my own bug/], ['service', /step 1: GET nobody\/: unknown_service/], ['path', /bad_request/],
+    ['throws', /my own bug/], ['path', /bad_request/],
   ]) {
     const task = mesh.start('agent', input);
     await finish(task);

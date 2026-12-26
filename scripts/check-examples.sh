@@ -91,7 +91,7 @@ json() {
 # start_task KEY JSON prints the ID of the task.
 start_task() {
   curl -fsS --max-time 10 -H 'Content-Type: application/json' -H "Idempotency-Key: $1" -d "$2" "$mesh/_mesh/tasks" |
-    json '(d.task ?? d).id'
+    json d.id
 }
 # decide TASK true|false answers for the person whom the booking waits for.
 decide() {

@@ -40,7 +40,7 @@ async function tripCluster(t, nodes, env) {
 
 test('trip books the cheapest flight after approval', async (t) => {
   const { mesh, get, trips } = await tripCluster(t, 1);
-  assert.deepEqual([...mesh.rules.keys()].sort(), ['GET /flights', 'POST /bookings', 'POST /model/*']);
+  assert.deepEqual([...mesh.rules.keys()].sort(), ['POST /bookings', 'POST /model/*']);
   const task = mesh.start('trip', { from: 'Rome', to: 'Oslo', passenger: 'Grace', date: '2027-03-01' });
   await tripState(task, 'waiting_approval');
   assert.equal((await get('/bookings/')).count, 0);
@@ -82,6 +82,31 @@ for (const kind of ['die_before_call', 'die_after_call']) {
     assert.deepEqual([count, repeats], [1, 0]);
   });
 }
+
+test('a lost search for flights is repeated without a rule', async (t) => {
+  const { mesh } = await tripCluster(t, 3);
+  mesh.faults.push({ step: 3, kind: 'die_after_call' });
+  const task = mesh.start('trip');
+  await tripState(task, 'waiting_approval');
+  assert.equal(mesh.sent.filter((s) => s.startsWith('GET /flights')).length, 2);
+});
+
+test('trip waits for a tool that is restarted', async (t) => {
+  const { mesh, get, serve, trips } = await tripCluster(t, 1);
+  const task = mesh.start('trip');
+  await tripState(task, 'waiting_approval');
+  const old = [...mesh.copies.values()].find((c) => c.service === 'flights');
+  mesh.copies.delete(old.id);
+  const second = mesh.start('trip');
+  await until('trip waits', () => /the service flights is not registered, waiting/.test(trips[0].out()));
+  assert.equal(second.state, 'running');
+  await serve('flights');
+  await tripState(second, 'waiting_approval');
+  approve(mesh, second);
+  await tripState(second, 'completed');
+  assert.equal((await get('/bookings/')).count, 1);
+  assert.equal(trips[0].out().match(/not registered/g).length, 1);
+});
 
 test('trip moves to another node between two steps', async (t) => {
   const { mesh, get, trips } = await tripCluster(t, 3, { STEP_DELAY_MS: '300' });
