@@ -28,9 +28,11 @@ const (
 	maxMessage = 16 << 20
 	// stopGrace is how long Close waits for running calls.
 	stopGrace = 2 * time.Second
-
-	removedMessage = "this node was removed from the cluster"
 )
+
+// ErrRemoved refuses a node that was removed from the cluster. Recognize it on
+// the client side with RefusedAsRemoved.
+var ErrRemoved = status.Error(codes.PermissionDenied, "this node was removed from the cluster")
 
 // Server is the gRPC server on the peer listener. Register services on it
 // before calling Serve.
@@ -71,13 +73,21 @@ func NewServer(id identity.Identity, removed func(core.NodeID) bool) (*Server, e
 			if err := s.authorize(ctx, info.FullMethod); err != nil {
 				return nil, err
 			}
+			if err := checkSender(ctx, req); err != nil {
+				return nil, err
+			}
 			return handler(ctx, req)
 		}),
 		grpc.ChainStreamInterceptor(func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 			if err := s.authorize(ss.Context(), info.FullMethod); err != nil {
 				return err
 			}
-			return handler(srv, ss)
+			checked := &senderStream{ServerStream: ss}
+			err := handler(srv, checked)
+			if checked.refusal != nil {
+				return checked.refusal // whatever the handler made of it
+			}
+			return err
 		}),
 	)
 	return s, nil
@@ -111,16 +121,52 @@ func (s *Server) authorize(ctx context.Context, method string) error {
 		return status.Error(codes.Unauthenticated, err.Error())
 	}
 	if s.removed(id) {
-		return status.Error(codes.PermissionDenied, removedMessage)
+		return ErrRemoved
 	}
 	return nil
+}
+
+// checkSender refuses a Raft message that claims to come from another node than
+// the one that sent it.
+func checkSender(ctx context.Context, msg any) error {
+	var claimed string
+	switch m := msg.(type) {
+	case interface{ GetLeaderId() string }:
+		claimed = m.GetLeaderId()
+	case interface{ GetCandidateId() string }:
+		claimed = m.GetCandidateId()
+	default:
+		return nil
+	}
+	if id, ok := PeerID(ctx); !ok || string(id) != claimed {
+		return status.Errorf(codes.PermissionDenied, "node %s sent a message in the name of %q", id, claimed)
+	}
+	return nil
+}
+
+// senderStream applies checkSender to the first message of a stream, which
+// carries the metadata.
+type senderStream struct {
+	grpc.ServerStream
+	// RecvMsg is never called concurrently.
+	checked bool
+	refusal error
+}
+
+func (s *senderStream) RecvMsg(m any) error {
+	if err := s.ServerStream.RecvMsg(m); err != nil || s.checked {
+		return err
+	}
+	s.checked = true
+	s.refusal = checkSender(s.Context(), m)
+	return s.refusal
 }
 
 // RefusedAsRemoved reports whether err is another node's refusal to talk to
 // this node because it was removed from the cluster.
 func RefusedAsRemoved(err error) bool {
 	st, ok := status.FromError(err)
-	return ok && st.Code() == codes.PermissionDenied && strings.Contains(st.Message(), removedMessage)
+	return ok && st.Code() == codes.PermissionDenied && strings.Contains(st.Message(), status.Convert(ErrRemoved).Message())
 }
 
 // PeerID returns the verified ID of the calling node. It returns false for a
