@@ -2,6 +2,8 @@ package membership
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/hashicorp/memberlist"
 
@@ -75,12 +77,23 @@ func newBroadcast(m message) (broadcast, error) {
 
 func decodeMessage(raw []byte) (message, error) {
 	var m message
-	err := json.Unmarshal(raw, &m)
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return message{}, fmt.Errorf("decode gossip message: %w", err)
+	}
 	if m.Kind == kindHealth {
 		m.Node = owner(m.Copy)
 	}
-	return m, err
+	return m, nil
 }
+
+// valid reports whether m may be applied. Everything that comes from the
+// network passes through here.
+func (m message) valid() bool {
+	return validID(string(m.Node)) && validID(m.Session) && m.Seq <= maxSeq && len(m.Copy) <= maxCopyLength &&
+		(m.Kind != kindHealth || owner(m.Copy) == m.Node)
+}
+
+func validID(s string) bool { return s != "" && len(s) <= maxIDLength && !strings.Contains(s, "/") }
 
 func (b broadcast) Name() string    { return b.name }
 func (b broadcast) Message() []byte { return b.raw }

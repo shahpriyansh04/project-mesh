@@ -2,6 +2,7 @@ package membership
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -345,7 +346,7 @@ func TestRemovedNodeIsForgotten(t *testing.T) {
 }
 
 func TestOldSessionNeverWins(t *testing.T) {
-	h := healthTable{}
+	h := newHealthTable()
 	id := copyID("c", 1)
 	h.set("c", "old", "old", id, copyHealth{9, true})
 	h.set("c", "new", "old", id, copyHealth{1, false}) // arrives before the session change
@@ -363,8 +364,15 @@ func TestOldSessionNeverWins(t *testing.T) {
 	for i := range 10 {
 		h.set("c", fmt.Sprint("stray", i), "new", id, copyHealth{1, true})
 	}
-	if len(h["c"]) != maxSessions || h.find("c", "new") == nil {
-		t.Errorf("kept %d sessions", len(h["c"]))
+	if len(h.nodes["c"]) != maxSessions || h.find("c", "new") == nil {
+		t.Errorf("kept %d sessions", len(h.nodes["c"]))
+	}
+	if h.total != maxSessions {
+		t.Errorf("counted %d copies in %d sessions", h.total, maxSessions)
+	}
+	h.forget("c")
+	if h.total != 0 || len(h.nodes) != 0 {
+		t.Errorf("left after forget: %d copies", h.total)
 	}
 	if h.set("b", "s", "s", id, copyHealth{99, true}) {
 		t.Error("b spoke for a copy of c")
@@ -385,7 +393,11 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	if err := g.Start(t.Context()); err == nil {
 		t.Error("an unspecified advertise address was accepted")
 	}
-	if err := g.Close(); err != nil {
-		t.Error(err)
+	if err := errors.Join(g.Leave(time.Second), g.Close(), g.Leave(time.Second)); err != nil {
+		t.Errorf("stop after a failed start: %v", err)
+	}
+	ok := c.start("b", "b1", "127.0.0.1:0")
+	if err := errors.Join(ok.Close(), ok.Leave(time.Second), ok.Close()); err != nil {
+		t.Errorf("leave after close: %v", err)
 	}
 }

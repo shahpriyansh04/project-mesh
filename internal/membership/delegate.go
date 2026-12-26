@@ -3,6 +3,7 @@ package membership
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"regexp"
@@ -34,6 +35,18 @@ var (
 	_ memberlist.PingDelegate  = (*delegate)(nil)
 )
 
+// parseMeta checks everything that a node says about itself.
+func parseMeta(n *memberlist.Node) (meta, error) {
+	var info meta
+	if err := json.Unmarshal(n.Meta, &info); err != nil {
+		return meta{}, fmt.Errorf("gossip metadata of %q: %w", n.Name, err)
+	}
+	if !validID(n.Name) || !validID(info.Session) {
+		return meta{}, rejected("bad node ID or session")
+	}
+	return info, core.ValidateName(info.Name)
+}
+
 func nodeAddr(n *memberlist.Node) string {
 	return net.JoinHostPort(n.Addr.String(), strconv.Itoa(int(n.Port)))
 }
@@ -55,9 +68,17 @@ func (r rejected) Error() string { return string(r) }
 // ignore the message.
 func (d *delegate) NotifyAlive(n *memberlist.Node) error {
 	g := d.g
-	if core.NodeID(n.Name) != g.opts.ID {
-		if g.opts.Removed(core.NodeID(n.Name)) {
+	if id := core.NodeID(n.Name); id != g.opts.ID {
+		if g.opts.Removed(id) {
 			return rejected("node was removed")
+		}
+		if _, err := parseMeta(n); err != nil {
+			return err
+		}
+		g.mu.RLock()
+		defer g.mu.RUnlock()
+		if _, known := g.members[id]; !known && len(g.members) >= maxMembers {
+			return rejected("too many nodes")
 		}
 		return nil
 	}
@@ -80,8 +101,8 @@ func (d *delegate) alive(n *memberlist.Node) {
 	if id == g.opts.ID {
 		return
 	}
-	var info meta
-	if err := json.Unmarshal(n.Meta, &info); err != nil {
+	info, err := parseMeta(n)
+	if err != nil { // unreachable: NotifyAlive has checked it
 		g.log.Warn("node with unreadable gossip metadata", "node", id, "error", err)
 		return
 	}
@@ -213,6 +234,9 @@ func (d *delegate) NotifyMsg(raw []byte) {
 
 // apply merges one message and reports whether it was news. The caller locks mu.
 func (g *Gossip) apply(e *effects, m message, until time.Time) bool {
+	if !m.valid() {
+		return false
+	}
 	if m.Node == g.opts.ID {
 		if m.Kind != kindHealth && m.Session == g.opts.Session {
 			g.applySelf(e, m)
@@ -220,20 +244,19 @@ func (g *Gossip) apply(e *effects, m message, until time.Time) bool {
 		return false // nobody else knows this node's state better
 	}
 	mem, known := g.members[m.Node]
+	if !known {
+		return false // the next full state brings it again
+	}
 	if m.Kind == kindHealth {
-		current := ""
-		if known {
-			current = mem.session
-		}
-		if !g.health.set(m.Node, m.Session, current, m.Copy, copyHealth{m.Seq, m.Healthy}) {
+		if !g.health.set(m.Node, m.Session, mem.session, m.Copy, copyHealth{m.Seq, m.Healthy}) {
 			return false
 		}
-		if m.Session == current {
+		if m.Session == mem.session {
 			e.note(events.TypeHealth, "copy %s is %s", copyLabel(m.Copy, mem.name), healthLabel(m.Healthy))
 		}
 		return true
 	}
-	if !known || mem.session != m.Session || mem.liveness == core.Dead {
+	if mem.session != m.Session || mem.liveness == core.Dead {
 		return false
 	}
 	switch m.Kind {

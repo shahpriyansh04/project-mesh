@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/memberlist"
@@ -90,10 +91,11 @@ type Gossip struct {
 	queue     *memberlist.TransmitLimitedQueue
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
+	closed    atomic.Bool
 
 	mu            sync.RWMutex
 	members       map[core.NodeID]*member // without this node
-	health        healthTable
+	health        *healthTable
 	seq           uint64 // of this node's health announcements
 	selfRound     uint64
 	started       time.Time
@@ -110,7 +112,7 @@ func New(opts Options) (*Gossip, error) {
 	}
 	g := &Gossip{
 		opts: opts, log: opts.Logger.With("component", "gossip"),
-		members: map[core.NodeID]*member{}, health: healthTable{},
+		members: map[core.NodeID]*member{}, health: newHealthTable(),
 		started: time.Now().UTC(), watchers: map[chan struct{}]struct{}{},
 	}
 	g.queue = &memberlist.TransmitLimitedQueue{RetransmitMult: retransmitMult, NumNodes: g.count}
@@ -156,12 +158,20 @@ func (g *Gossip) Start(ctx context.Context) error {
 	return nil
 }
 
-// Addr returns the advertised gossip address. Valid after Start.
-func (g *Gossip) Addr() string { return g.transport.advertised() }
+// Addr returns the advertised gossip address, or "" before Start.
+func (g *Gossip) Addr() string {
+	if g.transport == nil {
+		return ""
+	}
+	return g.transport.advertised()
+}
 
 // Leave tells the others that this node stops, so that they need not find out.
-// Call Close afterwards.
+// Call Close afterwards. It does nothing if gossip is not running.
 func (g *Gossip) Leave(timeout time.Duration) error {
+	if g.list == nil || g.closed.Load() {
+		return nil
+	}
 	if err := g.list.Leave(timeout); err != nil {
 		return fmt.Errorf("leave gossip: %w", err)
 	}
@@ -173,6 +183,7 @@ func (g *Gossip) Close() error {
 	if g.list == nil {
 		return nil
 	}
+	g.closed.Store(true) // memberlist panics if it is told to leave later
 	g.stop()
 	// Shutdown also aborts the dials that maintain may be waiting for.
 	err := g.list.Shutdown()
@@ -351,7 +362,7 @@ func (g *Gossip) maintain(ctx context.Context) {
 func (g *Gossip) expire(now time.Time) {
 	g.mu.RLock()
 	ids := slices.Collect(maps.Keys(g.members))
-	ids = slices.AppendSeq(ids, maps.Keys(g.health))
+	ids = slices.AppendSeq(ids, maps.Keys(g.health.nodes))
 	g.mu.RUnlock()
 	ids = slices.DeleteFunc(ids, func(id core.NodeID) bool { return !g.opts.Removed(id) })
 	var e effects
@@ -361,7 +372,7 @@ func (g *Gossip) expire(now time.Time) {
 			e.changed = true
 		}
 		delete(g.members, id)
-		delete(g.health, id)
+		g.health.forget(id)
 	}
 	for _, m := range g.members {
 		if m.liveness == core.Suspected && now.After(m.suspectUntil) {
