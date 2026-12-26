@@ -36,6 +36,7 @@ type Behavior struct {
 	After  time.Duration // wait between acting and the end
 	Status int           // 200 if zero
 	Size   int           // extra bytes in the response body
+	Tokens int           // reported as used, as a model server does
 	Fault  Fault
 }
 
@@ -61,6 +62,12 @@ type Reply struct {
 	Key         string `json:"key"`
 	BodySHA256  string `json:"body_sha256"`
 	Padding     string `json:"padding,omitempty"`
+	Usage       *Usage `json:"usage,omitempty"`
+}
+
+// Usage is the token count of an OpenAI-compatible model server.
+type Usage struct {
+	TotalTokens int `json:"total_tokens"`
 }
 
 // Alert is one call of the notify hook.
@@ -348,11 +355,15 @@ func (s *Service) serveRequest(w http.ResponseWriter, r *http.Request) {
 	if b.Fault != FaultNone {
 		s.breakConnection(b.Fault)
 	}
+	var usage *Usage
+	if b.Tokens > 0 {
+		usage = &Usage{TotalTokens: b.Tokens}
+	}
 	sum := sha256.Sum256(body)
 	writeJSON(w, status, Reply{
 		ExecutionID: e.ID, Service: s.Name, Copy: s.Copy, Method: r.Method,
 		Path: r.URL.EscapedPath(), Query: r.URL.RawQuery, Key: r.Header.Get(HeaderKey),
-		BodySHA256: hex.EncodeToString(sum[:]), Padding: string(bytes.Repeat([]byte("p"), b.Size)),
+		BodySHA256: hex.EncodeToString(sum[:]), Padding: string(bytes.Repeat([]byte("p"), b.Size)), Usage: usage,
 	})
 }
 

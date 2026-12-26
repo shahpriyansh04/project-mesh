@@ -11,3 +11,6 @@ __pycache__/
 .venv/
 target/
 .DS_Store
+
+# Data of the examples
+/examples/bookings/bookings.jsonl
