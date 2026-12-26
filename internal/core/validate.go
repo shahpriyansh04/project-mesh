@@ -2,11 +2,13 @@ package core
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -58,6 +60,8 @@ func (a AgentSpec) validate() error {
 		return fmt.Errorf("%w: agent max_tokens must not be negative", ErrInvalid)
 	case a.MaxRuntimeSeconds < 1:
 		return fmt.Errorf("%w: agent max_runtime must be at least 1 s", ErrInvalid)
+	case int64(a.MaxRuntimeSeconds) > int64(math.MaxInt64/time.Second):
+		return fmt.Errorf("%w: agent max_runtime is too long", ErrInvalid) // it would overflow time.Duration
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -745,5 +746,23 @@ func TestStepPathIsSentAsShown(t *testing.T) {
 		if got := u.RequestURI(); got != "/s"+p {
 			t.Errorf("%s is sent as %s", p, got)
 		}
+	}
+}
+
+func TestHugeRunningTimeIsRefused(t *testing.T) {
+	f := newTaskFixture(t, false)
+	spec := testAgent
+	spec.MaxRuntimeSeconds = int(math.MaxInt64 / time.Second)
+	for _, port := range []int{9000, 9001} { // the lowest limit of all copies applies
+		must(t, f.c.PutCopy(t.Context(), agentCopy(core.NodeID([]string{"n1", "n2"}[port-9000]), port, spec)))
+	}
+	f.create(core.TaskLimits{})
+	f.assign(1)
+	if res := f.begin(1, 1, call("model")); res.Verdict != StepGo {
+		t.Errorf("verdict = %s", res.Verdict)
+	}
+	spec.MaxRuntimeSeconds++
+	if err := f.c.PutCopy(t.Context(), agentCopy("n1", 9000, spec)); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("err = %v; the limit would overflow and stop every task at once", err)
 	}
 }
