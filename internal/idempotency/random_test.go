@@ -66,11 +66,21 @@ func (l *ledger) dispatch(ctx context.Context, req core.DispatchRequest) (*http.
 	}
 	key := req.Request.Header.Get("Idempotency-Key")
 	l.mu.Lock()
-	what, delay := l.rng.IntN(10), time.Duration(l.rng.IntN(3000))*time.Millisecond
+	dial := time.Duration(l.rng.IntN(100)) * time.Millisecond
+	if l.rng.IntN(3) == 0 && !l.calm {
+		dial = time.Duration(l.rng.IntN(5000)) * time.Millisecond
+	}
+	l.mu.Unlock()
+	time.Sleep(dial) // the service cannot know about the request yet
+	if !req.StartBy.IsZero() && !time.Now().Before(req.StartBy) {
+		return nil, core.ErrNotSent
+	}
+	l.mu.Lock()
+	what, delay := l.rng.IntN(11), time.Duration(l.rng.IntN(3000))*time.Millisecond
 	if l.calm {
 		what = 9
 	}
-	if what > 1 {
+	if what > 1 && what < 10 {
 		l.onWay[key]++
 	}
 	l.mu.Unlock()
@@ -91,6 +101,14 @@ func (l *ledger) dispatch(ctx context.Context, req core.DispatchRequest) (*http.
 		resp := response(201, l.execute(key))
 		resp.ContentLength++
 		return resp, nil
+	case 10: // the stream to a remote node breaks, which starts the request yet
+		time.AfterFunc(time.Until(req.StartBy)-time.Millisecond, func() {
+			l.mu.Lock()
+			l.onWay[key]++
+			l.mu.Unlock()
+			l.execute(key)
+		})
+		return nil, errors.New("connection lost")
 	case 5: // slow enough for a dead-looking owner to be given up
 		time.Sleep(3 * delay)
 	default:
@@ -112,7 +130,7 @@ func randomFault(rng *rand.Rand) fault {
 }
 
 // TestNeverRunsTwice sends duplicates of a few keys to three nodes while
-// proposals, services, nodes and leaders fail at random. The service answers
+// proposals, services, nodes and leaders fail at random and replicas lag. The service answers
 // checks truthfully, so no key may ever be executed twice.
 // MESH_FAULT_SEEDS sets the number of runs.
 func TestNeverRunsTwice(t *testing.T) {
@@ -139,6 +157,13 @@ func runRandom(t *testing.T, c *cluster, seed uint64) *ledger {
 	rng := rand.New(rand.NewPCG(seed, 1))
 	l := &ledger{rng: rand.New(rand.NewPCG(seed, 2)), runs: map[string]int{}, onWay: map[string]int{}, answers: map[string]string{}}
 	c.dispatch = l.dispatch
+	lags := rand.New(rand.NewPCG(seed, 4))
+	c.lag = func() time.Duration { // called with c.logMu held
+		if lags.IntN(2) == 0 {
+			return time.Duration(lags.IntN(50)) * time.Millisecond
+		}
+		return time.Duration(lags.IntN(5000)) * time.Millisecond
+	}
 	c.rule(checkHook, "")
 	ids := []core.NodeID{"n1", "n2", "n3"}
 	c.setMember("n3", core.Alive, "s1")

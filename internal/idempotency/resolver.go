@@ -17,7 +17,8 @@ import (
 
 const (
 	// orphanGrace is how long an owner must look gone, while its record is
-	// known here, before the attempt is given up. It must exceed beginWindow.
+	// known here, before the attempt is given up. No check hook runs sooner
+	// after the attempt was first seen here. It must exceed beginWindow.
 	orphanGrace = 5 * time.Second
 	// tick is how often leadership and due work are checked.
 	tick = 100 * time.Millisecond
@@ -150,8 +151,7 @@ func (r *Resolver) Run(ctx context.Context) error {
 
 // history is what stays true from one term of leadership to the next.
 type history struct {
-	// firstSeen holds when each running attempt was first seen here. An attempt
-	// never returns to in progress, so it was running ever since.
+	// firstSeen holds when each attempt with an open record was first seen here.
 	firstSeen map[string]time.Time
 	lastPurge time.Time
 }
@@ -267,14 +267,8 @@ func (s *session) finish(res jobResult) {
 }
 
 func (s *session) scan(ctx context.Context) {
-	for { // take finished jobs first, so that their slots are free
-		select {
-		case res := <-s.done:
-			s.finish(res)
-			continue
-		default:
-		}
-		break
+	for len(s.done) > 0 { // free the slots of finished jobs first
+		s.finish(<-s.done)
 	}
 	now := time.Now()
 	records := s.r.opts.Store.OpenRecords()
@@ -290,12 +284,17 @@ func (s *session) scan(ctx context.Context) {
 		if stage := string(rec.State) + string(rec.HookPhase); stage != t.stage {
 			t.stage, t.failures, t.notBefore = stage, 0, time.Time{}
 		}
+		first, ok := s.seen.firstSeen[rec.AttemptID]
+		if !ok {
+			first = now
+			s.seen.firstSeen[rec.AttemptID] = now
+		}
 		reason := ""
 		if rec.State == core.RecordInProgress {
 			if members == nil {
 				members = s.r.members()
 			}
-			reason = s.orphaned(rec, t, members, now)
+			reason = s.orphaned(rec, t, members, first, now)
 		}
 		if t.busy || now.Before(t.notBefore) {
 			continue
@@ -305,13 +304,19 @@ func (s *session) scan(ctx context.Context) {
 			t.busy = true
 			s.marking++
 			s.launch(jobMark, rec.AttemptID, func() bool { return s.r.mark(ctx, rec, reason) })
-		case hooksOwed(rec) && s.hooking < hookSlots:
+		case hooksOwed(rec) && (now.Sub(first) >= orphanGrace || rec.HookPhase == core.HookNotify) && s.hooking < hookSlots:
 			t.busy = true
 			s.hooking++
 			failures := t.failures
 			s.launch(jobHook, rec.AttemptID, func() bool { return s.advance(ctx, rec, failures) })
 		}
 	}
+	s.forget(open)
+	s.purge(ctx, now)
+}
+
+// forget drops what is known about attempts without an open record.
+func (s *session) forget(open map[string]struct{}) {
 	for id, t := range s.tasks {
 		if _, ok := open[id]; !ok && !t.busy {
 			delete(s.tasks, id)
@@ -322,7 +327,6 @@ func (s *session) scan(ctx context.Context) {
 			delete(s.seen.firstSeen, id)
 		}
 	}
-	s.purge(ctx, now)
 }
 
 func hooksOwed(rec core.Record) bool {
@@ -341,12 +345,7 @@ func (r *Resolver) members() map[core.NodeID]core.Member {
 // or "". It measures time only from what this node observed, because the clocks
 // of other machines may be wrong. A changed session has to last as well: gossip
 // may still announce the old session of an owner that has already restarted.
-func (s *session) orphaned(rec core.Record, t *task, members map[core.NodeID]core.Member, now time.Time) string {
-	first, ok := s.seen.firstSeen[rec.AttemptID]
-	if !ok {
-		first = now
-		s.seen.firstSeen[rec.AttemptID] = now
-	}
+func (s *session) orphaned(rec core.Record, t *task, members map[core.NodeID]core.Member, first, now time.Time) string {
 	gone := ""
 	if rec.OwnerNode == s.r.opts.NodeID {
 		if rec.OwnerSession != s.r.opts.Session {

@@ -158,6 +158,7 @@ func replay(w http.ResponseWriter, method string, s core.SavedResponse) {
 	w.Header().Set(headerReplay, "true")
 	if s.BodyOmitted {
 		w.Header().Set(headerBodyOmitted, "true")
+		s = withoutBody(s) // the state machine drops old bodies, but not their headers
 	}
 	writeSaved(w, method, s)
 }

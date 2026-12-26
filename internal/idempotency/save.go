@@ -20,6 +20,9 @@ const (
 	bodyTries = 3
 	// reconcileInterval is how often the node looks for records it left behind.
 	reconcileInterval = time.Second
+	// maxNotSent is the number of attempts remembered as never sent. A record
+	// that turns up later than that is treated as unknown.
+	maxNotSent = 10_000
 )
 
 type verdictKind int
@@ -29,6 +32,27 @@ const (
 	unknown                     // it may have run the request
 	complete                    // it answered
 )
+
+// notSentLog remembers the last attempts that were certainly never sent.
+type notSentLog struct {
+	ids  map[string]struct{}
+	ring []string
+	next int
+}
+
+func (l *notSentLog) add(id string) {
+	if _, ok := l.ids[id]; ok {
+		return
+	}
+	if len(l.ring) < maxNotSent {
+		l.ring = append(l.ring, id)
+	} else {
+		delete(l.ids, l.ring[l.next])
+		l.ring[l.next] = id
+		l.next = (l.next + 1) % maxNotSent
+	}
+	l.ids[id] = struct{}{}
+}
 
 // verdict is what became of an attempt.
 type verdict struct {
@@ -74,6 +98,7 @@ func (p *Protector) propose(ctx context.Context, id string, key core.RecordKey, 
 // It reports whether the verdict is settled.
 func (p *Protector) save(ctx context.Context, a *attempt, v verdict) bool {
 	a.fallback = v // in case the proposal panics
+	p.remember(a.id, v)
 	err := p.propose(ctx, a.id, a.key, v)
 	if !settled(err) {
 		p.opts.Logger.Warn("outcome not saved yet, retrying in the background",
@@ -84,6 +109,16 @@ func (p *Protector) save(ctx context.Context, a *attempt, v verdict) bool {
 	p.report(a.id, a.key, v, err)
 	p.release(a)
 	return true
+}
+
+// remember keeps the positive knowledge that an attempt was not sent.
+func (p *Protector) remember(id string, v verdict) {
+	if v.kind != notSent {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.neverSent.add(id)
 }
 
 func (p *Protector) report(id string, key core.RecordKey, v verdict, err error) {
@@ -104,6 +139,7 @@ func describe(key core.RecordKey) string { return key.Method + " /" + key.Servic
 // enqueue hands the attempt over to saveLoop.
 func (p *Protector) enqueue(a *attempt, v verdict) {
 	a.handed = true
+	p.remember(a.id, v)
 	p.mu.Lock()
 	size := len(v.resp.Body)
 	if size > 0 && p.unsavedBytes+size > maxUnsavedBytes {
@@ -196,11 +232,12 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// reconcileLoop settles in-progress records of this node that nobody works on.
-// Two kinds exist. A record of an earlier session was interrupted by the
-// restart. A record of this session without a running attempt comes from a
-// Begin that was applied after the attempt was given up; since attempts end only
-// when their outcome is committed or they were not sent, it was not sent.
+// reconcileLoop settles in-progress records of this node that nobody works on:
+// those of an earlier session, and those from a Begin that was applied after
+// its attempt was given up. The local state may lag behind, so a record can also
+// look in progress although its outcome is saved. Only an attempt remembered as
+// never sent is therefore aborted; any other becomes unknown, which changes
+// nothing if its outcome is saved.
 func (p *Protector) reconcileLoop(ctx context.Context) {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
@@ -211,8 +248,8 @@ func (p *Protector) reconcileLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		// The local state may lag behind. Waiting for a second look saves
-		// proposals that would change nothing.
+		// Waiting for a second look saves proposals that change nothing when
+		// the local state lags a little.
 		found := map[string]struct{}{}
 		healthy := true
 		for _, rec := range p.opts.Store.OpenRecords() {
@@ -242,6 +279,11 @@ func (p *Protector) strayVerdict(rec core.Record) (verdict, bool) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, active := p.active[rec.AttemptID]
-	return verdict{kind: notSent}, !active
+	if _, active := p.active[rec.AttemptID]; active {
+		return verdict{}, false
+	}
+	if _, ok := p.neverSent.ids[rec.AttemptID]; ok {
+		return verdict{kind: notSent}, true
+	}
+	return verdict{kind: unknown, reason: "the outcome of the request was not recorded"}, true
 }

@@ -44,10 +44,16 @@ const (
 	refuse              // an error outside of the contract, never applied
 )
 
-// cluster is a set of nodes that share one store, as if replication were instant.
+// cluster is a set of nodes. store has every committed command applied. The
+// nodes share it, as if replication were instant, unless lag is set.
 type cluster struct {
 	t     *testing.T
 	store *state.Store
+
+	logMu    sync.Mutex
+	log      [][]byte
+	replicas map[core.NodeID]*replica
+	lag      func() time.Duration // set it before creating nodes
 
 	mu       sync.Mutex
 	fault    func(op string) fault
@@ -63,7 +69,8 @@ type cluster struct {
 func newCluster(t *testing.T) *cluster {
 	c := &cluster{
 		t: t, store: state.NewStore(), members: map[core.NodeID]core.Member{}, proposed: map[string]int{},
-		term: 1, fault: func(string) fault { return fault{} },
+		replicas: map[core.NodeID]*replica{},
+		term:     1, fault: func(string) fault { return fault{} },
 	}
 	c.dispatch = func(context.Context, core.DispatchRequest) (*http.Response, error) {
 		return response(201, "done"), nil
@@ -71,6 +78,55 @@ func newCluster(t *testing.T) *cluster {
 	c.setMember("n1", core.Alive, "s1")
 	c.setMember("n2", core.Alive, "s1")
 	return c
+}
+
+// replica is the local state of a node that follows the log.
+type replica struct {
+	store   *state.Store
+	applied int
+}
+
+func (c *cluster) storeOf(id core.NodeID) *state.Store {
+	if c.lag == nil {
+		return c.store
+	}
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	if c.replicas[id] == nil {
+		c.replicas[id] = &replica{store: state.NewStore()}
+	}
+	c.catchUpLocked(id, len(c.log))
+	return c.replicas[id].store
+}
+
+// commit applies cmd. Followers see it later, the leader before the proposer
+// has its answer.
+func (c *cluster) commit(cmd []byte) []byte {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	out := c.store.Apply(0, cmd)
+	c.log = append(c.log, cmd)
+	index, leader := len(c.log), node{c: c}.Status().LeaderID
+	for id := range c.replicas {
+		if id == leader {
+			c.catchUpLocked(id, index)
+			continue
+		}
+		time.AfterFunc(c.lag(), func() { c.catchUp(id, index) })
+	}
+	return out
+}
+
+func (c *cluster) catchUp(id core.NodeID, index int) {
+	c.logMu.Lock()
+	defer c.logMu.Unlock()
+	c.catchUpLocked(id, index)
+}
+
+func (c *cluster) catchUpLocked(id core.NodeID, index int) {
+	for r := c.replicas[id]; r != nil && r.applied < index; r.applied++ {
+		r.store.Apply(0, c.log[r.applied])
+	}
 }
 
 func (c *cluster) set(f func()) {
@@ -136,7 +192,7 @@ func (n node) Propose(ctx context.Context, cmd []byte) ([]byte, error) {
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%w: %w", core.ErrNoLeader, ctx.Err())
 	}
-	again := func() { n.c.store.Apply(0, cmd) }
+	again := func() { n.c.commit(cmd) }
 	switch f.kind {
 	case noLeader:
 		return nil, core.ErrNoLeader
@@ -149,7 +205,7 @@ func (n node) Propose(ctx context.Context, cmd []byte) ([]byte, error) {
 		return nil, core.ErrCommitUnknown
 	default:
 	}
-	out := n.c.store.Apply(0, cmd)
+	out := n.c.commit(cmd)
 	switch f.kind {
 	case applied:
 		return nil, core.ErrCommitUnknown
@@ -164,8 +220,14 @@ func (n node) Propose(ctx context.Context, cmd []byte) ([]byte, error) {
 
 func (n node) Barrier(context.Context) error {
 	n.c.mu.Lock()
-	defer n.c.mu.Unlock()
-	return n.c.barrier
+	err := n.c.barrier
+	n.c.mu.Unlock()
+	if err == nil {
+		n.c.logMu.Lock()
+		defer n.c.logMu.Unlock()
+		n.c.catchUpLocked(n.id, len(n.c.log))
+	}
+	return err
 }
 
 func (n node) Status() core.RaftStatus {
@@ -223,7 +285,7 @@ func testConfig() config.Config {
 // protector returns a Protector that the test does not have to close.
 func (c *cluster) protector(id core.NodeID, session string) *Protector {
 	p := NewProtector(Options{
-		NodeID: id, Session: session, Store: c.store, Client: c.client(id), Dispatcher: node{c: c, id: id},
+		NodeID: id, Session: session, Store: c.storeOf(id), Client: c.client(id), Dispatcher: node{c: c, id: id},
 		Config: testConfig().Idempotency, RequestTimeout: testTimeout, MaxBody: 100,
 		Events: events.NewBus(events.DefaultOptions()), Logger: slog.New(slog.DiscardHandler),
 	})
@@ -254,7 +316,7 @@ func (c *cluster) lead(id core.NodeID, transport http.RoundTripper) *Resolver {
 func (c *cluster) resolver(id core.NodeID, transport http.RoundTripper) *Resolver {
 	n, cfg := node{c: c, id: id}, testConfig()
 	return NewResolver(ResolverOptions{
-		NodeID: id, Session: "s1", Store: c.store, Client: c.client(id), Consensus: n, Membership: n, Dispatcher: n,
+		NodeID: id, Session: "s1", Store: c.storeOf(id), Client: c.client(id), Consensus: n, Membership: n, Dispatcher: n,
 		Config: cfg.Idempotency, Hooks: cfg.Hooks, RequestTimeout: testTimeout,
 		Events: events.NewBus(events.DefaultOptions()), Logger: slog.New(slog.DiscardHandler), Transport: transport,
 	})
