@@ -273,11 +273,17 @@ func (r *run) repair() {
 		r.proxies[i].Clear(t.Context())
 	}
 	for _, n := range r.cluster.Nodes {
-		if err := errors.Join(n.Start(), n.WaitReady(t.Context())); err != nil {
+		if err := n.Start(); err != nil {
 			t.Fatalf("after the faults: %v", err)
 		}
 	}
+	// A node that is still cut off cannot become ready, so heal first.
 	harness.Eventually(t, harness.Patience, "the faults are cleared", func() error { return r.cluster.Heal(t.Context()) })
+	for _, n := range r.cluster.Nodes {
+		if err := n.WaitReady(t.Context()); err != nil {
+			t.Fatalf("after the faults: %v", err)
+		}
+	}
 	r.cluster.WaitConverged(t)
 	r.cluster.WaitRoutable(t, "payments", 3)
 	fresh := job{key: "fresh", body: "fresh"}

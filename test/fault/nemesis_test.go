@@ -50,7 +50,7 @@ func (r *run) killAndRestart(ctx context.Context, n *harness.Node, rng *rand.Ran
 func (r *run) isolate(ctx context.Context, n *harness.Node, rng *rand.Rand) {
 	_ = harness.Partition(ctx, []*harness.Node{n}, r.cluster.Others(n))
 	pause(ctx, between(rng, 800*time.Millisecond, 3*time.Second))
-	_ = r.cluster.Heal(ctx)
+	_ = r.cluster.Heal(context.WithoutCancel(ctx))
 }
 
 // toxic applies one of the Toxiproxy faults to one copy.
@@ -85,7 +85,7 @@ var actions = []action{
 		n := r.anyNode(rng)
 		_ = harness.DelayLinks(ctx, []*harness.Node{n}, r.cluster.Others(n), between(rng, 20*time.Millisecond, 200*time.Millisecond))
 		pause(ctx, between(rng, 500*time.Millisecond, 2*time.Second))
-		_ = r.cluster.Heal(ctx)
+		_ = r.cluster.Heal(context.WithoutCancel(ctx))
 	}},
 	{"slow service", toxic(func(p *harness.ToxicProxy, rng *rand.Rand) error {
 		return p.Delay(between(rng, 50*time.Millisecond, 900*time.Millisecond), 50*time.Millisecond)
@@ -94,7 +94,7 @@ var actions = []action{
 		n := r.anyNode(rng)
 		_ = harness.LossyLinks(ctx, []*harness.Node{n}, r.cluster.Others(n), 0.1+0.4*rng.Float64())
 		pause(ctx, between(rng, 500*time.Millisecond, 2*time.Second))
-		_ = r.cluster.Heal(ctx)
+		_ = r.cluster.Heal(context.WithoutCancel(ctx))
 	}},
 	{"hang responses", toxic(func(p *harness.ToxicProxy, _ *rand.Rand) error { return p.SwallowResponses() })},
 }
