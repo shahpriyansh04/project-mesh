@@ -1,1 +1,116 @@
-# project-mesh
+# Project Mesh
+
+A small service mesh that runs on a few ordinary machines, without Kubernetes. Services in any language call each other through a local node. The mesh finds a healthy copy, keeps working when a machine dies, and stops retries that carry an `Idempotency-Key` from running twice.
+
+It is one Go binary for macOS, Windows and Linux, with its own Raft implementation and a dashboard built in. It is a learning project, not production software.
+
+```text
+            client or service
+                   │  http://localhost:8080/payments/charge
+        ┌──────────▼─────────┐        ┌────────────────────┐
+        │ node A             │  mTLS  │ node B             │
+        │ proxy · dashboard  ◄────────► proxy · dashboard  │
+        │ Raft · gossip      │        │ Raft · gossip      │
+        └──────────┬─────────┘        └──────────┬─────────┘
+              users, orders                   payments
+```
+
+## Try it on one machine
+
+You need Go, Python 3, Node.js 22 and Java 21, on macOS or Linux.
+
+```sh
+make demo
+```
+
+This starts three nodes and the [sample services](services/README.md), and prints a request to send and a node to kill. The dashboards are on ports 8181 to 8183.
+
+## Run it on three laptops
+
+1. Build the binaries with `make release`, or `go build ./cmd/mesh` on each machine.
+
+2. On the first machine, create the cluster and start it:
+
+   ```sh
+   ./mesh init --name laptop-a --advertise 192.168.1.10
+   ./mesh run
+   ```
+
+3. Open <http://localhost:8081>, choose **Add node**, and run the command it shows on the next machine. A token works once and expires after 10 minutes. On Windows:
+
+   ```powershell
+   .\mesh.exe join --server 192.168.1.10:7443 --token TOKEN --name laptop-b --advertise 192.168.1.11
+   ```
+
+   Later, start that node with `mesh run`.
+
+4. Start your services as usual and list them in that machine's `mesh.yaml`, or add them in the dashboard. Edits to the file are picked up while the node runs.
+
+The machines must reach each other on port 7443 (TCP) and 7946 (TCP and UDP). Allow the binary in the macOS or Windows firewall.
+
+## Use it
+
+Call `http://localhost:8080/<service>/<path>` on any node.
+
+- `GET` and `HEAD` are tried once more on another copy if the first one fails. Other methods are sent once.
+- A request with an `Idempotency-Key` is recorded on a majority of nodes before it is sent. A repeat, on any node, gets the saved response and the header `Mesh-Idempotent-Replay: true`.
+- Errors made by the mesh carry the header `Mesh-Error`.
+
+## Configure it
+
+```yaml
+node:
+  name: laptop-a
+  advertise: 192.168.1.10
+services:
+  - name: payments
+    port: 9003
+    health_path: /health
+rules:
+  POST /payments:
+    idempotency_key: required
+    on_unknown:
+      check: GET /payments/status?key={key}
+      notify: POST /alerts/payment-unknown
+```
+
+Everything else has a default, see [`internal/config/config.go`](internal/config/config.go). `mesh check-config` validates a file. The dashboard writes services and rules back into it.
+
+The dashboard and the proxy listen on localhost. To open the dashboard to other machines, set `listen.control` and a password hash from `mesh hash-password`. It is served over plain HTTP, so do this only on a network you trust.
+
+## What it guarantees
+
+| Situation | Result |
+| --- | --- |
+| Repeat of a completed request | The saved response |
+| Repeat while the first is running | `409` |
+| Same key, different body | `422` |
+| The node or service fails before the result is saved | Outcome *unknown*; the check hook decides, and until then a repeat gets `409` |
+| One of three nodes is down | Everything continues |
+| Two of three nodes are down | Protected requests and changes are refused; other requests still reach healthy copies |
+
+It does **not** promise exactly-once execution. A service can charge a card and crash before it answers. The mesh then does not guess: it asks your check hook, and allows a retry only if the hook says that the first attempt did not happen and no longer can.
+
+## Results
+
+[docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx. RESULTS_SUMMARY
+
+## Limits
+
+- HTTP/1.1 only, without WebSockets, trailers or gRPC towards services.
+- The mesh registers running services. It does not start them, and it does not replicate their data.
+- Requests are buffered to be hashed if they carry a key (10 MB at most). Saved responses are limited to 1 MB and kept for 24 hours.
+- Every member holds the cluster's CA key, so that any of them can admit a node. Treat each data directory as a secret.
+- Gossip keys and certificates are not rotated.
+
+## Development
+
+| Command | Does |
+| --- | --- |
+| `make check` | Lint and race tests |
+| `make e2e` | End-to-end tests with real processes, one or more per requirement |
+| `make fault` | 100 randomized fault runs, checked with Porcupine |
+| `make bench` | Measures and writes `docs/RESULTS.md` (needs k6 and Nginx) |
+| `make web` | Rebuilds the dashboard |
+
+Read [ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit, [CONTROL_API.md](docs/CONTROL_API.md) for the API, [STANDARDS.md](docs/STANDARDS.md) for the code rules, and `go doc ./internal/raft` for the Raft design.

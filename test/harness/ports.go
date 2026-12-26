@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // Ports come from below the ephemeral ranges of Linux and macOS, so that a
@@ -75,6 +76,20 @@ func listenTCP(port int) (net.Listener, error) {
 		return nil, fmt.Errorf("listen on port %d: %w", port, err)
 	}
 	return l, nil
+}
+
+// listenOwned listens on a port from FreePort. A child process that is just
+// being started may still hold a copy of the socket that probed the port, so
+// a port in use is tried again for a moment.
+func listenOwned(port int) (net.Listener, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		l, err := listenTCP(port)
+		if err == nil || time.Now().After(deadline) {
+			return l, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func bindable(port int) bool {

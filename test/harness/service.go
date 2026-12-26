@@ -124,7 +124,7 @@ func (s *Service) Start() error {
 	if s.server != nil {
 		return nil
 	}
-	l, err := listenTCP(s.Port)
+	l, err := listenOwned(s.Port)
 	if err != nil {
 		return err
 	}
