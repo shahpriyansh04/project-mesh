@@ -1,6 +1,6 @@
 /** Builders shared by the tests. */
 
-import type { Copy, MeshEvent, MeshNode, Snapshot, Status } from "./api.ts";
+import type { Copy, MeshEvent, MeshNode, MeshTraffic, Snapshot, Status } from "./api.ts";
 
 export function makeNode(change: Partial<MeshNode>): MeshNode {
   return {
@@ -102,4 +102,28 @@ export class FakeSocket {
   send(message: unknown): void {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
+}
+
+/** The counts for makeSnapshot: n3 does not report, and n1 sends to n2. */
+export function makeTraffic(change: Partial<MeshTraffic> = {}): MeshTraffic {
+  const counts = { requests: 40, per_second: 4, failed: 1, p50_ms: 4, p95_ms: 18 };
+  return {
+    window_seconds: 10,
+    nodes: [
+      { node_id: "n1", reported: true, covered_seconds: 10, last_report: "2027-01-01T00:00:00Z" },
+      { node_id: "n2", reported: true, covered_seconds: 10, last_report: "2027-01-01T00:00:00Z" },
+      { node_id: "n3", reported: false, covered_seconds: 0, last_report: "2027-01-01T00:00:00Z" },
+    ],
+    ingress: { ...counts, replayed: 7 },
+    entries: [{ ...counts, node_id: "n1", replayed: 7 }],
+    copies: [
+      { ...counts, copy_id: "n1/users/9001", service: "users", node_id: "n1", requests: 10, per_second: 1, share: 0.25 },
+      { ...counts, copy_id: "n2/users/9001", service: "users", node_id: "n2", requests: 30, per_second: 3, share: 0.75 },
+    ],
+    links: [
+      { from: "n1", to: "n1", requests: 10, per_second: 1, failed: 0 },
+      { from: "n1", to: "n2", requests: 30, per_second: 3, failed: 1 },
+    ],
+    ...change,
+  };
 }
