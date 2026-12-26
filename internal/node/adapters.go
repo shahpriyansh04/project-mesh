@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -49,7 +48,7 @@ func checkEndpoint(checker *endpointcheck.Checker) control.EndpointCheckFunc {
 		// The control API has already asked for the confirmation.
 		req := endpointcheck.Request{Service: service, ConfirmTestData: true}
 		for _, s := range steps {
-			req.Steps = append(req.Steps, endpointcheck.Step{Method: s.Method, Path: s.Path, Body: json.RawMessage(s.Body)})
+			req.Steps = append(req.Steps, endpointcheck.Step{Method: s.Method, Path: s.Path, Body: s.Body})
 		}
 		report, err := checker.Run(ctx, req)
 		if err != nil {

@@ -249,7 +249,7 @@ func (n *Node) Run(ctx context.Context) error {
 
 	<-ctx.Done()
 	n.log.Info("node is stopping")
-	err = n.shutdown()
+	err = n.shutdown() //nolint:contextcheck // ctx has ended; stopping has its own time limits
 	wg.Wait()
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)

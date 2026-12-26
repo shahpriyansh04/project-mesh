@@ -84,7 +84,7 @@ func Init(ctx context.Context, cfg config.Config, version string, log *slog.Logg
 		return err
 	}
 	store := state.NewStore()
-	r, err := raft.New(raftOptions(cfg, self, store, noPeers{}, log, nil))
+	r, err := raft.New(raftOptions(cfg, self, store, noPeers{}, log, nil)) //nolint:contextcheck // Close ends what New prepares
 	if err != nil {
 		return fmt.Errorf("open raft storage: %w", err)
 	}

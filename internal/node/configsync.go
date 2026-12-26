@@ -34,10 +34,26 @@ type configSync struct {
 	lastWarning string
 }
 
-// syncMark holds the hashes of the content both sides last agreed on.
-type syncMark struct {
+// sectionHashes identifies the content of both sections.
+type sectionHashes struct {
 	Services string `json:"services"`
 	Rules    string `json:"rules"`
+}
+
+// syncMark holds the content both sides last agreed on.
+type syncMark struct {
+	sectionHashes
+	// Writing is what Run was about to write to the file. After a crash the
+	// file may hold it, and that must not be mistaken for an edit.
+	Writing *sectionHashes `json:"writing,omitempty"`
+}
+
+func (m syncMark) knowsServices(h string) bool {
+	return h == m.Services || (m.Writing != nil && h == m.Writing.Services)
+}
+
+func (m syncMark) knowsRules(h string) bool {
+	return h == m.Rules || (m.Writing != nil && h == m.Writing.Rules)
 }
 
 func hashServices(copies []core.ServiceCopy) string {
@@ -131,13 +147,13 @@ func (s *configSync) syncOnce(ctx context.Context) error {
 func (s *configSync) push(ctx context.Context, copies []core.ServiceCopy, rules []core.Rule, mark syncMark, known bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if h := hashServices(copies); h != mark.Services && h != hashServices(s.ownCopies()) {
+	if h := hashServices(copies); !mark.knowsServices(h) && h != hashServices(s.ownCopies()) {
 		if err := s.client.RegisterCopies(ctx, s.nodeID, copies); err != nil {
 			return fmt.Errorf("register services: %w", err)
 		}
 	}
 	h := hashRules(rules)
-	if h == mark.Rules || h == hashRules(s.store.Rules()) {
+	if mark.knowsRules(h) || h == hashRules(s.store.Rules()) {
 		return nil
 	}
 	if known {
@@ -154,12 +170,11 @@ func (s *configSync) push(ctx context.Context, copies []core.ServiceCopy, rules 
 	return nil
 }
 
-// pull rewrites the file if the state differs from it. The file is written
-// before the mark: after a crash in between, the same content is pushed again.
+// pull rewrites the file if the state differs from it.
 func (s *configSync) pull(raw []byte, copies []core.ServiceCopy, rules []core.Rule, old syncMark) error {
 	own, stateRules := s.ownCopies(), s.store.Rules()
-	mark := syncMark{Services: hashServices(own), Rules: hashRules(stateRules)}
-	if mark.Services != hashServices(copies) || mark.Rules != hashRules(rules) {
+	agreed := sectionHashes{Services: hashServices(own), Rules: hashRules(stateRules)}
+	if agreed.Services != hashServices(copies) || agreed.Rules != hashRules(rules) {
 		out, err := config.Rewrite(raw, own, stateRules)
 		if err != nil {
 			return fmt.Errorf("update config: %w", err)
@@ -168,13 +183,19 @@ func (s *configSync) pull(raw []byte, copies []core.ServiceCopy, rules []core.Ru
 			// For example a hook host that only another node's file allows.
 			return fmt.Errorf("cluster settings do not fit this node's file: %w", err)
 		}
+		if err := s.writeMark(syncMark{sectionHashes: old.sectionHashes, Writing: &agreed}); err != nil {
+			return err
+		}
 		if err := config.WriteFileAtomic(s.path, out); err != nil {
 			return fmt.Errorf("update config: %w", err)
 		}
-	}
-	if mark == old {
+	} else if old.sectionHashes == agreed && old.Writing == nil {
 		return nil
 	}
+	return s.writeMark(syncMark{sectionHashes: agreed})
+}
+
+func (s *configSync) writeMark(mark syncMark) error {
 	enc, err := json.Marshal(mark)
 	if err != nil {
 		return fmt.Errorf("encode sync mark: %w", err)
@@ -192,7 +213,7 @@ func (s *configSync) ownCopies() []core.ServiceCopy {
 func (s *configSync) readMark() (mark syncMark, known bool, err error) {
 	raw, err := os.ReadFile(s.markPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return syncMark{Services: "none", Rules: "none"}, false, nil
+		return syncMark{sectionHashes: sectionHashes{Services: "none", Rules: "none"}}, false, nil
 	}
 	if err != nil {
 		return mark, false, fmt.Errorf("read sync mark: %w", err)

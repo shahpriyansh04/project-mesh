@@ -88,7 +88,7 @@ type Dispatcher interface {
 // ProtectedRequest is a client request that carries an Idempotency-Key.
 type ProtectedRequest struct {
 	Service string
-	Path    string // within the service, always starting with "/"
+	Path    string // decoded, within the service, always starting with "/"
 	Key     string
 	Rule    *Rule // nil when no rule matches
 }
@@ -104,5 +104,6 @@ type ProtectedResult struct {
 // Protector answers a keyed request, executing it at most once per verdict of
 // the check hook. Implemented by internal/idempotency.
 type Protector interface {
+	// r is the client's original request: r.URL is the full mesh URL.
 	ServeProtected(w http.ResponseWriter, r *http.Request, req ProtectedRequest) ProtectedResult
 }

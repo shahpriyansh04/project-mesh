@@ -175,7 +175,7 @@ func join(ctx context.Context, cfg config.Config, o options, stdout io.Writer) e
 }
 
 func runNode(ctx context.Context, cfg config.Config, o options, log *slog.Logger) error {
-	n, err := node.New(o.config, cfg, version, log)
+	n, err := node.New(o.config, cfg, version, log) //nolint:contextcheck // New starts nothing that ctx could end; Run gets it
 	if err != nil {
 		return err
 	}

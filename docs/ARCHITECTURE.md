@@ -83,6 +83,8 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 | `timeout` | 504 |
 | `key_required`, `bad_key` | 400 |
 | `body_too_large` | 413 |
+| `bad_request` | 400 |
+| `upgrade_unsupported` | 501 |
 
 ## Identity and trust
 
@@ -103,4 +105,5 @@ Mesh errors are JSON `{"error":{"code","message"}}` with the header `Mesh-Error:
 
 - The PRD names both Vite and Next.js. The dashboard uses Vite only: it is a static bundle inside a Go binary, so there is no server for Next.js to run on.
 - F1 to F12 are HTTP/1.1 towards services, and gRPC over HTTP/2 between nodes.
+- The PRD names `httputil.ReverseProxy`. The proxy uses `http.Transport` directly, because duplicate protection needs exact control over retries and over whether anything was sent.
 - Copy health is announced through gossip, because only the owning node can reach a service that listens on localhost.

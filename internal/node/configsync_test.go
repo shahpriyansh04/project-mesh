@@ -111,3 +111,32 @@ func TestSyncLeavesInvalidFileAlone(t *testing.T) {
 		t.Error("an invalid file must change neither the state nor itself")
 	}
 }
+
+// A crash after the file was written, but before the agreement was recorded,
+// must not turn settings that came from the cluster into an edit of the file.
+func TestSyncAfterCrashDoesNotRestoreDeletedRule(t *testing.T) {
+	s, client := newSync(t, "node: {name: a}\n")
+	s.mustSync(t)
+	if err := client.PutRule(t.Context(), core.Rule{Method: "POST", Path: "/x", IdempotencyKey: core.KeyRequired}); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := s.readMark()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mustSync(t)
+	// Rebuild what the crash leaves behind: the new file and the interim mark.
+	after, _, err := s.readMark()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.writeMark(syncMark{sectionHashes: before.sectionHashes, Writing: &after.sectionHashes}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteRule(t.Context(), "POST /x"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := s.mustSync(t); len(s.store.Rules()) != 0 || len(cfg.Rules) != 0 {
+		t.Errorf("the deleted rule came back: %v, file %v", s.store.Rules(), cfg.Rules)
+	}
+}
