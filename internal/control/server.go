@@ -22,6 +22,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
+	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
 // Cluster admits and removes nodes.
@@ -67,6 +68,12 @@ type CheckResult struct {
 // EndpointCheckFunc sends the steps to the copies of service and compares them.
 type EndpointCheckFunc func(ctx context.Context, service string, steps []CheckStep) (CheckResult, error)
 
+// Traffic knows how many requests the mesh has handled.
+type Traffic interface {
+	// Collect returns the requests of the last window seconds on all nodes.
+	Collect(ctx context.Context, window int) (traffic.Summary, error)
+}
+
 // ConfigSource gives access to this node's configuration.
 type ConfigSource interface {
 	// ConfigYAML returns the configuration file. Server masks its secrets.
@@ -94,6 +101,7 @@ type Options struct {
 	Cluster       Cluster
 	Resolver      Resolver
 	CheckEndpoint EndpointCheckFunc
+	Traffic       Traffic
 	Config        ConfigSource
 	// Faults is nil unless faults.enabled is set.
 	Faults *fault.Switch
@@ -161,7 +169,7 @@ func (o Options) validate() error {
 		"NodeID": o.NodeID == "", "Listen": o.Listen == "", "Consensus": o.Consensus == nil,
 		"Membership": o.Membership == nil, "Store": o.Store == nil, "Client": o.Client == nil,
 		"Events": o.Events == nil, "Cluster": o.Cluster == nil, "Resolver": o.Resolver == nil,
-		"CheckEndpoint": o.CheckEndpoint == nil, "Config": o.Config == nil, "Log": o.Log == nil,
+		"CheckEndpoint": o.CheckEndpoint == nil, "Traffic": o.Traffic == nil, "Config": o.Config == nil, "Log": o.Log == nil,
 	} {
 		if absent {
 			missing = append(missing, name)
@@ -203,6 +211,7 @@ func (s *Server) routes(static http.Handler) http.Handler {
 		"/api/v1/nodes/{id}/removal-check": {http.MethodGet: s.private(s.removalCheck)},
 		"/api/v1/join-tokens":              {http.MethodPost: s.private(s.createToken)},
 		"/api/v1/services":                 {http.MethodGet: s.private(s.getServices), http.MethodPost: s.private(s.addCopy)},
+		"/api/v1/traffic":                  {http.MethodGet: s.private(s.getTraffic)},
 		"/api/v1/copies":                   {http.MethodDelete: s.private(s.deleteCopy)},
 		"/api/v1/rules": {
 			http.MethodGet: s.private(s.getRules), http.MethodPut: s.private(s.putRule),

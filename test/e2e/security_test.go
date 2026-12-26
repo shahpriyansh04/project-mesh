@@ -110,6 +110,10 @@ func TestF9PeerPortRequiresCertificate(t *testing.T) {
 				_, err := meshv1.NewClusterServiceClient(conn).RemoveNode(ctx, &meshv1.RemoveNodeRequest{NodeId: string(impersonated.ID)})
 				return err
 			},
+			"Report": func(ctx context.Context) error {
+				_, err := meshv1.NewTrafficServiceClient(conn).Report(ctx, &meshv1.ReportRequest{WindowSeconds: 60})
+				return err
+			},
 			"Forward": func(ctx context.Context) error {
 				stream, err := meshv1.NewForwardServiceClient(conn).Forward(ctx)
 				if err != nil {

@@ -43,6 +43,17 @@ type DispatcherOptions struct {
 	Store      *state.Store
 	Membership core.Membership
 	Peers      core.PeerConns
+	Traffic    TrafficCounter
+}
+
+// TrafficCounter counts every request, unlike the live feed, which is sampled.
+// It is called on the path of each request, so it must be fast.
+type TrafficCounter interface {
+	// Ingress counts a request from a client that was answered after d.
+	Ingress(d time.Duration, failed, replayed bool)
+	// Sent counts a request that this node sent to a copy, on whatever node,
+	// and whose response started after d.
+	Sent(id core.CopyID, d time.Duration, failed bool)
 }
 
 // NewDispatcher returns a dispatcher. Close it to drop idle connections.
@@ -152,7 +163,14 @@ func (d *Dispatcher) call(ctx context.Context, target core.ServiceCopy, req *htt
 	if target.NodeID == d.opts.NodeID {
 		call = d.local.call
 	}
-	resp, err := call(ctx, target, withKnownBody(req), startBy)
+	out := withKnownBody(req) // may wait for the client
+	expired := ctx.Err() != nil
+	start := time.Now()
+	resp, err := call(ctx, target, out, startBy)
+	if !expired && !gaveUp(err) {
+		failed := err == nil && resp.StatusCode >= http.StatusInternalServerError || err != nil && !clientLeft(ctx, req)
+		d.opts.Traffic.Sent(target.ID, time.Since(start), failed)
+	}
 	if err != nil {
 		d.attempts.Add(-1)
 		return nil, err
@@ -160,6 +178,20 @@ func (d *Dispatcher) call(ctx context.Context, target core.ServiceCopy, req *htt
 	resp.Header.Set(headerServedBy, string(target.NodeID)+"/"+target.Service)
 	resp.Body = &countedBody{ReadCloser: resp.Body, open: &d.attempts}
 	return resp, nil
+}
+
+// gaveUp reports that the mesh dropped a request before it was sent, because
+// the client had left or StartBy had passed. That says nothing about the copy.
+// A peer gives its reason as text only.
+func gaveUp(err error) bool {
+	return errors.Is(err, core.ErrNotSent) &&
+		(errors.Is(err, context.Canceled) || strings.Contains(err.Error(), errTooLate.Error()))
+}
+
+// clientLeft reports that a request failed because of its client.
+func clientLeft(ctx context.Context, req *http.Request) bool {
+	body, _ := req.Body.(*ingressBody)
+	return clientGone(ctx) || body.failed()
 }
 
 // countedBody keeps a request counted until its response is closed.
