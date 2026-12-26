@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -413,8 +414,17 @@ func (s *session) purge(ctx context.Context, now time.Time) {
 	})
 }
 
+// readsOnly reports a GET or HEAD made as a step of an agent task. HTTP calls
+// these methods safe, and nobody is there to settle a lost one. A client that
+// sends a key with a GET asked for more, so its records keep the usual path.
+func readsOnly(key core.RecordKey) bool {
+	return strings.HasPrefix(key.Key, core.TaskKeyPrefix) &&
+		(key.Method == http.MethodGet || key.Method == http.MethodHead)
+}
+
 // advance makes one step with an unknown record: one hook call and the state
-// change that follows from it, or a retry allowed without a hook. It returns false to be called again later.
+// change that follows from it, or a retry allowed without a hook. It returns
+// false to be called again later.
 func (s *session) advance(ctx context.Context, rec core.Record, failures int) bool {
 	r := s.r
 	if !r.leads(s.term) {
@@ -425,7 +435,7 @@ func (s *session) advance(ctx context.Context, rec core.Record, failures int) bo
 	if rule == nil {
 		rule = &core.Rule{}
 	}
-	if rule.Repeatable {
+	if rule.Repeatable || readsOnly(rec.Key) {
 		return s.persist(ctx, rec, "the endpoint is repeatable, a retry is allowed", func(ctx context.Context) error {
 			return r.opts.Client.ResolveNotDone(ctx, rec.Key, rec.AttemptID)
 		})

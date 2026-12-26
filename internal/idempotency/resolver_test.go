@@ -676,3 +676,37 @@ func TestRepeatableWaitsUntilTheAttemptCannotStart(t *testing.T) {
 		}
 	})
 }
+
+// A lost read of an agent must not wait for a person. A client's keyed GET must.
+func TestLostReadOfATaskMayRunAgain(t *testing.T) {
+	for _, tc := range []struct {
+		method, key string
+		retry       bool
+	}{
+		{"GET", core.StepKey("t1", 1), true},
+		{"HEAD", core.StepKey("t1", 1), true},
+		{"POST", core.StepKey("t1", 1), false},
+		{"GET", "k1", false},
+	} {
+		t.Run(tc.method+" "+tc.key, func(t *testing.T) {
+			bubble(t, func(t *testing.T, c *cluster) {
+				c.lead("n1", nil)
+				key := core.RecordKey{Service: "payments", Method: tc.method, Path: "/status", Key: tc.key}
+				client := c.client("n2")
+				if _, err := client.Begin(t.Context(), state.BeginParams{
+					Key: key, AttemptID: "a1", OwnerNode: "n2", OwnerSession: "s1",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := client.MarkUnknown(t.Context(), key, "a1", "timeout"); err != nil {
+					t.Fatal(err)
+				}
+				pass(time.Minute)
+				open := c.store.OpenRecords()
+				if len(open) != 1 || open[0].RetryAllowed != tc.retry {
+					t.Errorf("records = %+v, want one with retry allowed = %v", open, tc.retry)
+				}
+			})
+		})
+	}
+}
