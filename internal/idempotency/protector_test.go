@@ -324,6 +324,74 @@ func TestPanicDoesNotLeaveRecordInProgress(t *testing.T) {
 	})
 }
 
+// The node's own state may show a record in progress long after its outcome was
+// saved. That says nothing about whether the request was sent.
+func TestLaggingReplicaDoesNotAllowARetry(t *testing.T) {
+	for name, dispatch := range map[string]func(context.Context, core.DispatchRequest) (*http.Response, error){
+		"timeout": hangs, "connection lost": fails(io.EOF),
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, c *cluster) {
+				c.lag = func() time.Duration { return 3 * time.Second }
+				c.dispatch = dispatch
+				p1, p2 := c.protector("n1", "s1"), c.protector("n2", "s1")
+				send(p1, charge("b"))
+				for range 10 {
+					pass(time.Second)
+					if rec := c.wantState(core.RecordUnknown); rec.RetryAllowed {
+						t.Fatal("a retry is allowed without a verdict")
+					}
+				}
+				w, _ := send(p2, charge("b"))
+				wantAnswer(t, w, 409, "outcome_unknown")
+				if c.sentCount() != 1 {
+					t.Errorf("%d dispatches, want 1", c.sentCount())
+				}
+			})
+		})
+	}
+}
+
+func TestNotSentLogIsBounded(t *testing.T) {
+	l := notSentLog{ids: map[string]struct{}{}}
+	for i := range 2*maxNotSent + 1 {
+		l.add(fmt.Sprint(i))
+	}
+	_, first := l.ids[fmt.Sprint(maxNotSent)]
+	_, second := l.ids[fmt.Sprint(maxNotSent+1)]
+	if len(l.ids) != maxNotSent || len(l.ring) != maxNotSent || first || !second {
+		t.Errorf("%d ids, %d in the ring, wrong ones kept: %v %v", len(l.ids), len(l.ring), first, second)
+	}
+}
+
+func TestDispatchHasAStartLimit(t *testing.T) {
+	bubble(t, func(t *testing.T, c *cluster) {
+		asked := time.Now()
+		c.setFault(once("begin_record", fault{kind: slowReply, delay: 3 * time.Second}))
+		c.dispatch = func(_ context.Context, req core.DispatchRequest) (*http.Response, error) {
+			if left := req.StartBy.Sub(asked); left != beginWindow {
+				t.Errorf("limit is %v after asking, want %v", left, beginWindow)
+			}
+			return response(201, "x"), nil
+		}
+		w, _ := send(c.protector("n1", "s1"), charge("b"))
+		wantAnswer(t, w, 201, "")
+	})
+	if beginWindow >= orphanGrace {
+		t.Error("a request can start after its check hook ran")
+	}
+}
+
+func TestReplayAfterTheBodyWasDropped(t *testing.T) {
+	w := httptest.NewRecorder()
+	replay(w, http.MethodPost, core.SavedResponse{
+		StatusCode: 200, Header: http.Header{"Content-Encoding": {"gzip"}, "Etag": {"e"}}, BodyOmitted: true,
+	})
+	if h := w.Header(); h.Get(headerBodyOmitted) != "true" || h.Get("Content-Encoding") != "" || h.Get("ETag") != "e" {
+		t.Errorf("headers %v", h)
+	}
+}
+
 func TestBadRequests(t *testing.T) {
 	bubble(t, func(t *testing.T, c *cluster) {
 		p := c.protector("n1", "s1")

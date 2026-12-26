@@ -150,7 +150,8 @@ func TestCheckReplies(t *testing.T) {
 	}
 }
 
-func TestCheckStartsPromptlyAndSlowsDown(t *testing.T) {
+// The first check waits until the attempt can no longer start.
+func TestCheckStartsInTimeAndSlowsDown(t *testing.T) {
 	bubble(t, func(t *testing.T, c *cluster) {
 		h := &hooks{replies: []string{"fail"}}
 		c.dispatch = h.dispatch
@@ -163,7 +164,7 @@ func TestCheckStartsPromptlyAndSlowsDown(t *testing.T) {
 		if len(h.checks) != 5 {
 			t.Fatalf("%d checks, want 5", len(h.checks))
 		}
-		if d := h.checks[0].Sub(start); d > 200*time.Millisecond {
+		if d := h.checks[0].Sub(start); d < orphanGrace || d > orphanGrace+3*tick {
 			t.Errorf("first check after %v", d)
 		}
 		for i, limit := 1, time.Second; i < 5; i, limit = i+1, 2*limit {
@@ -329,7 +330,7 @@ func TestLeadershipChangeDuringHooks(t *testing.T) {
 		c.rule(checkHook, notifyHook)
 		c.lead("n1", nil)
 		c.beginUnknown()
-		pass(time.Second)
+		pass(orphanGrace + time.Second)
 		if h.running != 1 {
 			t.Fatalf("%d checks running, want 1", h.running)
 		}

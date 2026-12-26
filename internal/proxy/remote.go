@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
@@ -19,6 +21,13 @@ import (
 
 const chunkSize = 32 << 10
 
+// startCheckKey is gRPC metadata that asks the peer for its header at once. The
+// peer then counts start_within_ms from that header instead of from the head
+// message. The sender takes the time left when the header arrives, which is
+// later, so no delay on the way can stretch the limit: neither a stalled
+// connection nor a peer that sleeps with the message in its buffers.
+const startCheckKey = "mesh-start-check"
+
 var chunkPool = sync.Pool{New: func() any { return new([chunkSize]byte) }}
 
 type forwardStream = grpc.BidiStreamingClient[meshv1.ForwardRequest, meshv1.ForwardResponse]
@@ -26,7 +35,7 @@ type forwardStream = grpc.BidiStreamingClient[meshv1.ForwardRequest, meshv1.Forw
 // callRemote runs the request on the node that owns target. Until the head
 // message is handed to gRPC nothing can have reached the service; after that
 // only the remote node's word counts.
-func (d *Dispatcher) callRemote(ctx context.Context, target core.ServiceCopy, req *http.Request) (*http.Response, error) {
+func (d *Dispatcher) callRemote(ctx context.Context, target core.ServiceCopy, req *http.Request, startBy time.Time) (*http.Response, error) {
 	doing := "forward to " + string(target.ID)
 	conn, err := d.opts.Peers.Conn(target.NodeID)
 	if err != nil {
@@ -34,13 +43,13 @@ func (d *Dispatcher) callRemote(ctx context.Context, target core.ServiceCopy, re
 		return nil, notSentError(ctx, doing, err)
 	}
 	streamCtx, cancel := context.WithCancelCause(ctx)
-	stream, err := meshv1.NewForwardServiceClient(conn).Forward(streamCtx)
+	stream, within, err := openForward(streamCtx, cancel, conn, startBy)
 	if err != nil {
 		cancel(nil)
 		closeBody(req)
 		return nil, notSentError(ctx, doing, err)
 	}
-	call := &remoteCall{stream: stream, cancel: cancel, request: req, sent: make(chan struct{})}
+	call := &remoteCall{stream: stream, cancel: cancel, request: req, within: within, sent: make(chan struct{})}
 	go call.send(target.ID)
 
 	head, err := call.receiveHead()
@@ -69,11 +78,34 @@ func (d *Dispatcher) callRemote(ctx context.Context, target core.ServiceCopy, re
 	}, nil
 }
 
+// openForward opens a stream and, if startBy is set, agrees on the time that
+// remains for it with the peer. It fails when startBy passes first.
+func openForward(
+	ctx context.Context, cancel context.CancelCauseFunc, conn grpc.ClientConnInterface, startBy time.Time,
+) (forwardStream, time.Duration, error) {
+	client := meshv1.NewForwardServiceClient(conn)
+	if startBy.IsZero() {
+		stream, err := client.Forward(ctx)
+		return stream, 0, err
+	}
+	timer := time.AfterFunc(remaining(startBy), func() { cancel(errTooLate) })
+	stream, err := client.Forward(metadata.AppendToOutgoingContext(ctx, startCheckKey, "1"))
+	if err == nil {
+		_, err = stream.Header()
+	}
+	left := remaining(startBy).Truncate(time.Millisecond)
+	if !timer.Stop() || left <= 0 {
+		return nil, 0, errTooLate // the stream may be canceled already
+	}
+	return stream, left, err
+}
+
 // remoteCall is one Forward stream. As the response body it must be closed.
 type remoteCall struct {
 	stream  forwardStream
 	cancel  context.CancelCauseFunc
 	request *http.Request
+	within  time.Duration // see start_within_ms
 	sent    chan struct{} // closed when send has returned
 	rest    []byte        // received but not yet read
 	missing int64         // bytes the peer still owes, or negative if unknown
@@ -89,6 +121,7 @@ func (c *remoteCall) send(id core.CopyID) {
 		Path:          c.request.URL.EscapedPath(),
 		RawQuery:      escapeNonASCII(c.request.URL.RawQuery),
 		ContentLength: c.request.ContentLength,
+		StartWithinMs: c.within.Milliseconds(),
 	}
 	header := c.request.Header.Clone()
 	removeHopByHop(header)
@@ -242,12 +275,26 @@ func (s *ForwardServer) Forward(stream grpc.BidiStreamingServer[meshv1.ForwardRe
 	s.d.forwarded.Add(1)
 	defer s.d.forwarded.Add(-1)
 
+	ctx := stream.Context()
+	opened := time.Now()
+	checked := len(metadata.ValueFromIncomingContext(ctx, startCheckKey)) > 0
+	if checked {
+		if err := stream.SendHeader(nil); err != nil {
+			return fmt.Errorf("send the stream header: %w", err)
+		}
+	}
 	first, err := stream.Recv()
 	if err != nil {
 		return fmt.Errorf("receive the request head: %w", err)
 	}
-	ctx := stream.Context()
-	resp, err := s.call(ctx, first.GetHead(), &streamBody{stream: stream})
+	if !checked {
+		opened = time.Now()
+	}
+	var startBy time.Time
+	if ms := first.GetHead().GetStartWithinMs(); ms != 0 {
+		startBy = opened.Add(time.Duration(ms) * time.Millisecond)
+	}
+	resp, err := s.call(ctx, first.GetHead(), &streamBody{stream: stream}, startBy)
 	if err != nil {
 		return sendFailure(stream, err)
 	}
@@ -271,7 +318,7 @@ func (s *ForwardServer) Forward(stream grpc.BidiStreamingServer[meshv1.ForwardRe
 	return err
 }
 
-func (s *ForwardServer) call(ctx context.Context, head *meshv1.ForwardRequestHead, body io.ReadCloser) (*http.Response, error) {
+func (s *ForwardServer) call(ctx context.Context, head *meshv1.ForwardRequestHead, body io.ReadCloser, startBy time.Time) (*http.Response, error) {
 	if head == nil {
 		return nil, fmt.Errorf("%w: %w: the first message has no head", core.ErrNotSent, core.ErrInvalid)
 	}
@@ -292,7 +339,7 @@ func (s *ForwardServer) call(ctx context.Context, head *meshv1.ForwardRequestHea
 		Header:        decodeHeader(head.GetHeaders()),
 		Body:          body,
 		ContentLength: head.GetContentLength(),
-	})
+	}, startBy)
 }
 
 func sendFailure(stream grpc.BidiStreamingServer[meshv1.ForwardRequest, meshv1.ForwardResponse], cause error) error {

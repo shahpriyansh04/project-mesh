@@ -8,13 +8,37 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 )
 
+// maxSavedBytes limits the saved response bodies of the whole cluster. Every
+// node holds them in memory. It is part of the state machine: changing it
+// between versions makes replicas differ.
+const maxSavedBytes = 256 << 20
+
 func (d *data) putRecord(r core.Record) {
 	d.records[r.Key] = &r
-	if r.State == core.RecordCompleted {
-		delete(d.open, r.Key)
-	} else {
+	if r.State != core.RecordCompleted {
 		d.open[r.Key] = struct{}{}
+		return
 	}
+	delete(d.open, r.Key)
+	if r.Response == nil || len(r.Response.Body) == 0 {
+		return
+	}
+	d.bodies = append(d.bodies, &r)
+	d.bodyBytes += len(r.Response.Body)
+	for d.bodyBytes > maxSavedBytes {
+		d.dropOldestBody()
+	}
+}
+
+func (d *data) dropOldestBody() {
+	r := *d.bodies[0]
+	d.bodies[0] = nil // the array outlives the slice
+	d.bodies = d.bodies[1:]
+	d.bodyBytes -= len(r.Response.Body)
+	resp := *r.Response
+	resp.Body, resp.BodyOmitted = nil, true
+	r.Response = &resp
+	d.records[r.Key] = &r
 }
 
 func asUnknown(r core.Record, reason string, now time.Time) core.Record {
@@ -242,5 +266,15 @@ func (c purgeCompleted) apply(d *data) (any, error) {
 			n++
 		}
 	}
+	if n == 0 {
+		return n, nil
+	}
+	d.bodies = slices.DeleteFunc(d.bodies, func(r *core.Record) bool {
+		if d.records[r.Key] == r {
+			return false
+		}
+		d.bodyBytes -= len(r.Response.Body)
+		return true
+	})
 	return n, nil
 }

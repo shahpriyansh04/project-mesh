@@ -5,10 +5,11 @@
 // Two rules carry the safety of the package:
 //
 //   - A request is sent only by the attempt whose Begin was committed, once,
-//     and only within beginWindow of asking for it.
-//   - The leader declares an attempt orphaned no sooner than orphanGrace after
-//     it first saw it. orphanGrace is longer than beginWindow, so when a check
-//     hook runs, the attempt was already sent or never will be.
+//     and its first byte only within beginWindow of asking for it, wherever the
+//     service runs (core.DispatchRequest.StartBy).
+//   - The leader calls no check hook sooner than orphanGrace after it first saw
+//     the attempt. orphanGrace is longer than beginWindow, so by then the
+//     attempt was already sent or never will be.
 package idempotency
 
 import (
@@ -32,7 +33,8 @@ import (
 )
 
 const (
-	// beginWindow limits the time between asking for an attempt and sending it.
+	// beginWindow limits the time between asking for an attempt and
+	// writing its first byte to the service.
 	beginWindow = 4 * time.Second
 	// saveTimeout limits one try to save an outcome.
 	saveTimeout = 4 * time.Second
@@ -75,6 +77,7 @@ type Protector struct {
 	mu           sync.Mutex
 	closed       bool
 	active       map[string]struct{} // attempt IDs counted by attempts
+	neverSent    notSentLog
 	queue        []unsaved
 	unsaved      int
 	unsavedBytes int
@@ -85,7 +88,10 @@ var _ core.Protector = (*Protector)(nil)
 // NewProtector returns a running Protector. Close stops it.
 func NewProtector(opts Options) *Protector {
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Protector{opts: opts, stop: cancel, wake: make(chan struct{}, 1), active: map[string]struct{}{}}
+	p := &Protector{
+		opts: opts, stop: cancel, wake: make(chan struct{}, 1), active: map[string]struct{}{},
+		neverSent: notSentLog{ids: map[string]struct{}{}},
+	}
 	p.background.Go(func() { p.saveLoop(ctx) })
 	p.background.Go(func() { p.reconcileLoop(ctx) })
 	return p
@@ -181,11 +187,14 @@ func (p *Protector) ServeProtected(w http.ResponseWriter, r *http.Request, req c
 	}()
 	// From here on a client that disconnects changes nothing.
 	ctx := context.WithoutCancel(r.Context())
-	acquired, result := p.begin(ctx, w, r, a, hash)
+	asked := time.Now()
+	acquired, result := p.begin(ctx, w, r, a, hash, asked)
 	if !acquired {
 		return result
 	}
-	return p.execute(ctx, w, r, a, outbound(r, req, body))
+	return p.execute(ctx, w, r, a, core.DispatchRequest{
+		Service: a.key.Service, Request: outbound(r, req, body), StartBy: asked.Add(beginWindow),
+	})
 }
 
 func (p *Protector) readBody(w http.ResponseWriter, r *http.Request) ([]byte, *meshError) {
@@ -216,8 +225,9 @@ func fingerprint(body []byte, rawQuery string) string {
 }
 
 // begin claims the key. When it does not return true it has answered the client.
-func (p *Protector) begin(ctx context.Context, w http.ResponseWriter, r *http.Request, a *attempt, hash string) (bool, core.ProtectedResult) {
-	asked := time.Now()
+func (p *Protector) begin(
+	ctx context.Context, w http.ResponseWriter, r *http.Request, a *attempt, hash string, asked time.Time,
+) (bool, core.ProtectedResult) {
 	bctx, cancel := context.WithTimeout(ctx, beginWindow)
 	defer cancel()
 	res, err := p.opts.Client.Begin(bctx, state.BeginParams{
@@ -251,6 +261,7 @@ func (p *Protector) begin(ctx context.Context, w http.ResponseWriter, r *http.Re
 		errNoQuorum.write(w)
 		return false, core.ProtectedResult{}
 	}
+	p.remember(a.id, verdict{kind: notSent}) // a delayed duplicate of Begin may still acquire the key
 	p.release(a)
 	return false, answerRepeat(w, r, res)
 }
@@ -290,11 +301,12 @@ func answerRepeat(w http.ResponseWriter, r *http.Request, res state.BeginResult)
 }
 
 // execute sends the request once and records what became of it.
-func (p *Protector) execute(ctx context.Context, w http.ResponseWriter, r *http.Request, a *attempt, out *http.Request) core.ProtectedResult {
+func (p *Protector) execute(ctx context.Context, w http.ResponseWriter, r *http.Request, a *attempt, out core.DispatchRequest) core.ProtectedResult {
 	dctx, cancel := context.WithTimeout(ctx, p.opts.RequestTimeout)
 	defer cancel()
+	out.Request = out.Request.WithContext(dctx)
 	a.fallback = verdict{kind: unknown, reason: "the node failed while handling the request"}
-	resp, copyID, err := p.opts.Dispatcher.Dispatch(dctx, core.DispatchRequest{Service: a.key.Service, Request: out.WithContext(dctx)})
+	resp, copyID, err := p.opts.Dispatcher.Dispatch(dctx, out)
 	result := core.ProtectedResult{Copy: copyID}
 	if resp != nil {
 		defer func() { _ = resp.Body.Close() }() // nothing depends on it any more
