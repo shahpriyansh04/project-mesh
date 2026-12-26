@@ -125,6 +125,7 @@ type Mesh struct {
 	Events     *events.Bus
 	Faults     *fault.Switch
 	Traffic    *Traffic
+	Tasks      *Tasks
 	// Config is what ConfigYAML returns.
 	Config []byte
 	// DrainTime is how long RemoveNode takes.
@@ -151,6 +152,7 @@ func NewMesh(ctx context.Context, id core.NodeID, name string) (*Mesh, error) {
 		Membership: &Membership{members: map[core.NodeID]core.Member{}, healthy: map[core.CopyID]bool{}},
 		Events:     events.NewBus(events.DefaultOptions()), Faults: fault.NewSwitch(),
 		Traffic: &Traffic{Now: time.Now, recorders: map[core.NodeID]*traffic.Recorder{}},
+		Tasks:   &Tasks{Now: time.Now, store: store, tasks: map[string]savedTask{}},
 		CheckEndpoint: func(context.Context, string, []control.CheckStep) (control.CheckResult, error) {
 			return control.CheckResult{Consistent: true}, nil
 		},
@@ -216,7 +218,7 @@ func (m *Mesh) Options(listen string) control.Options {
 		NodeID: self.ID, NodeName: self.Name, Version: self.Version,
 		Listen: listen, Advertise: "192.168.1.10", TargetVoters: 3,
 		Consensus: m.Consensus, Membership: m.Membership, Store: m.Store, Client: m.Client,
-		Events: m.Events, Cluster: m, Resolver: m, Config: m, Faults: m.Faults, Traffic: collector,
+		Events: m.Events, Cluster: m, Resolver: m, Config: m, Faults: m.Faults, Traffic: collector, Tasks: m.Tasks,
 		CheckEndpoint: func(ctx context.Context, service string, steps []control.CheckStep) (control.CheckResult, error) {
 			return m.CheckEndpoint(ctx, service, steps)
 		},
