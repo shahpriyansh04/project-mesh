@@ -148,6 +148,10 @@ message ForwardRequestHead {
   string raw_query = 4;
   repeated HeaderField headers = 5;
   int64 content_length = 6;
+  // Milliseconds left to send the first byte to the service, counted from
+  // the arrival of this message. Later the request must not be sent. 0 means
+  // no limit.
+  int64 start_within_ms = 7;
 }
 
 message ForwardRequest {
@@ -184,6 +188,10 @@ service ClusterService {
   rpc Join(JoinRequest) returns (JoinResponse);
   // RemoveNode drains and removes a node. Followers forward it to the leader.
   rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // Announce updates the caller's registry entry. Any member accepts it, so a
+  // node whose address changed can be found again before it knows the leader.
+  // The node ID comes from the client certificate.
+  rpc Announce(AnnounceRequest) returns (AnnounceResponse);
   // InFlight reports the requests a draining node is still serving.
   rpc InFlight(InFlightRequest) returns (InFlightResponse);
 }
@@ -217,6 +225,15 @@ message RemoveNodeRequest {
 }
 
 message RemoveNodeResponse {}
+
+message AnnounceRequest {
+  string name = 1;
+  string version = 2;
+  string peer_addr = 3;
+  string gossip_addr = 4;
+}
+
+message AnnounceResponse {}
 
 message InFlightRequest {}
 

@@ -1126,6 +1126,10 @@ type ForwardRequestHead struct {
 	RawQuery      string                 `protobuf:"bytes,4,opt,name=raw_query,json=rawQuery,proto3" json:"raw_query,omitempty"`
 	Headers       []*HeaderField         `protobuf:"bytes,5,rep,name=headers,proto3" json:"headers,omitempty"`
 	ContentLength int64                  `protobuf:"varint,6,opt,name=content_length,json=contentLength,proto3" json:"content_length,omitempty"`
+	// Milliseconds left to send the first byte to the service, counted from
+	// the arrival of this message. Later the request must not be sent. 0 means
+	// no limit.
+	StartWithinMs int64 `protobuf:"varint,7,opt,name=start_within_ms,json=startWithinMs,proto3" json:"start_within_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1198,6 +1202,13 @@ func (x *ForwardRequestHead) GetHeaders() []*HeaderField {
 func (x *ForwardRequestHead) GetContentLength() int64 {
 	if x != nil {
 		return x.ContentLength
+	}
+	return 0
+}
+
+func (x *ForwardRequestHead) GetStartWithinMs() int64 {
+	if x != nil {
+		return x.StartWithinMs
 	}
 	return 0
 }
@@ -1811,6 +1822,110 @@ func (*RemoveNodeResponse) Descriptor() ([]byte, []int) {
 	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{26}
 }
 
+type AnnounceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	PeerAddr      string                 `protobuf:"bytes,3,opt,name=peer_addr,json=peerAddr,proto3" json:"peer_addr,omitempty"`
+	GossipAddr    string                 `protobuf:"bytes,4,opt,name=gossip_addr,json=gossipAddr,proto3" json:"gossip_addr,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AnnounceRequest) Reset() {
+	*x = AnnounceRequest{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AnnounceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AnnounceRequest) ProtoMessage() {}
+
+func (x *AnnounceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AnnounceRequest.ProtoReflect.Descriptor instead.
+func (*AnnounceRequest) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *AnnounceRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AnnounceRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *AnnounceRequest) GetPeerAddr() string {
+	if x != nil {
+		return x.PeerAddr
+	}
+	return ""
+}
+
+func (x *AnnounceRequest) GetGossipAddr() string {
+	if x != nil {
+		return x.GossipAddr
+	}
+	return ""
+}
+
+type AnnounceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AnnounceResponse) Reset() {
+	*x = AnnounceResponse{}
+	mi := &file_mesh_v1_mesh_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AnnounceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AnnounceResponse) ProtoMessage() {}
+
+func (x *AnnounceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mesh_v1_mesh_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AnnounceResponse.ProtoReflect.Descriptor instead.
+func (*AnnounceResponse) Descriptor() ([]byte, []int) {
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{28}
+}
+
 type InFlightRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1819,7 +1934,7 @@ type InFlightRequest struct {
 
 func (x *InFlightRequest) Reset() {
 	*x = InFlightRequest{}
-	mi := &file_mesh_v1_mesh_proto_msgTypes[27]
+	mi := &file_mesh_v1_mesh_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1831,7 +1946,7 @@ func (x *InFlightRequest) String() string {
 func (*InFlightRequest) ProtoMessage() {}
 
 func (x *InFlightRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mesh_v1_mesh_proto_msgTypes[27]
+	mi := &file_mesh_v1_mesh_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1844,7 +1959,7 @@ func (x *InFlightRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InFlightRequest.ProtoReflect.Descriptor instead.
 func (*InFlightRequest) Descriptor() ([]byte, []int) {
-	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{27}
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{29}
 }
 
 type InFlightResponse struct {
@@ -1856,7 +1971,7 @@ type InFlightResponse struct {
 
 func (x *InFlightResponse) Reset() {
 	*x = InFlightResponse{}
-	mi := &file_mesh_v1_mesh_proto_msgTypes[28]
+	mi := &file_mesh_v1_mesh_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1868,7 +1983,7 @@ func (x *InFlightResponse) String() string {
 func (*InFlightResponse) ProtoMessage() {}
 
 func (x *InFlightResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mesh_v1_mesh_proto_msgTypes[28]
+	mi := &file_mesh_v1_mesh_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1881,7 +1996,7 @@ func (x *InFlightResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InFlightResponse.ProtoReflect.Descriptor instead.
 func (*InFlightResponse) Descriptor() ([]byte, []int) {
-	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{28}
+	return file_mesh_v1_mesh_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *InFlightResponse) GetRequests() int64 {
@@ -1959,14 +2074,15 @@ const file_mesh_v1_mesh_proto_rawDesc = "" +
 	"\x05index\x18\x01 \x01(\x04R\x05index\"9\n" +
 	"\vHeaderField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06values\x18\x02 \x03(\tR\x06values\"\xcd\x01\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\xf5\x01\n" +
 	"\x12ForwardRequestHead\x12\x17\n" +
 	"\acopy_id\x18\x01 \x01(\tR\x06copyId\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1b\n" +
 	"\traw_query\x18\x04 \x01(\tR\brawQuery\x12.\n" +
 	"\aheaders\x18\x05 \x03(\v2\x14.mesh.v1.HeaderFieldR\aheaders\x12%\n" +
-	"\x0econtent_length\x18\x06 \x01(\x03R\rcontentLength\"f\n" +
+	"\x0econtent_length\x18\x06 \x01(\x03R\rcontentLength\x12&\n" +
+	"\x0fstart_within_ms\x18\a \x01(\x03R\rstartWithinMs\"f\n" +
 	"\x0eForwardRequest\x121\n" +
 	"\x04head\x18\x01 \x01(\v2\x1b.mesh.v1.ForwardRequestHeadH\x00R\x04head\x12\x16\n" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\t\n" +
@@ -2009,7 +2125,14 @@ const file_mesh_v1_mesh_proto_rawDesc = "" +
 	"gossipAddr\",\n" +
 	"\x11RemoveNodeRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\x14\n" +
-	"\x12RemoveNodeResponse\"\x11\n" +
+	"\x12RemoveNodeResponse\"}\n" +
+	"\x0fAnnounceRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1b\n" +
+	"\tpeer_addr\x18\x03 \x01(\tR\bpeerAddr\x12\x1f\n" +
+	"\vgossip_addr\x18\x04 \x01(\tR\n" +
+	"gossipAddr\"\x12\n" +
+	"\x10AnnounceResponse\"\x11\n" +
 	"\x0fInFlightRequest\".\n" +
 	"\x10InFlightResponse\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x03R\brequests*k\n" +
@@ -2032,11 +2155,12 @@ const file_mesh_v1_mesh_proto_rawDesc = "" +
 	"\aPropose\x12\x17.mesh.v1.ProposeRequest\x1a\x18.mesh.v1.ProposeResponse\x12B\n" +
 	"\tReadIndex\x12\x19.mesh.v1.ReadIndexRequest\x1a\x1a.mesh.v1.ReadIndexResponse2R\n" +
 	"\x0eForwardService\x12@\n" +
-	"\aForward\x12\x17.mesh.v1.ForwardRequest\x1a\x18.mesh.v1.ForwardResponse(\x010\x012\xcd\x01\n" +
+	"\aForward\x12\x17.mesh.v1.ForwardRequest\x1a\x18.mesh.v1.ForwardResponse(\x010\x012\x8e\x02\n" +
 	"\x0eClusterService\x123\n" +
 	"\x04Join\x12\x14.mesh.v1.JoinRequest\x1a\x15.mesh.v1.JoinResponse\x12E\n" +
 	"\n" +
 	"RemoveNode\x12\x1a.mesh.v1.RemoveNodeRequest\x1a\x1b.mesh.v1.RemoveNodeResponse\x12?\n" +
+	"\bAnnounce\x12\x18.mesh.v1.AnnounceRequest\x1a\x19.mesh.v1.AnnounceResponse\x12?\n" +
 	"\bInFlight\x12\x18.mesh.v1.InFlightRequest\x1a\x19.mesh.v1.InFlightResponseBCZAgithub.com/shahpriyansh04/project-mesh/internal/gen/meshv1;meshv1b\x06proto3"
 
 var (
@@ -2052,7 +2176,7 @@ func file_mesh_v1_mesh_proto_rawDescGZIP() []byte {
 }
 
 var file_mesh_v1_mesh_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_mesh_v1_mesh_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_mesh_v1_mesh_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_mesh_v1_mesh_proto_goTypes = []any{
 	(EntryType)(0),                  // 0: mesh.v1.EntryType
 	(ProposeStatus)(0),              // 1: mesh.v1.ProposeStatus
@@ -2083,8 +2207,10 @@ var file_mesh_v1_mesh_proto_goTypes = []any{
 	(*Peer)(nil),                    // 26: mesh.v1.Peer
 	(*RemoveNodeRequest)(nil),       // 27: mesh.v1.RemoveNodeRequest
 	(*RemoveNodeResponse)(nil),      // 28: mesh.v1.RemoveNodeResponse
-	(*InFlightRequest)(nil),         // 29: mesh.v1.InFlightRequest
-	(*InFlightResponse)(nil),        // 30: mesh.v1.InFlightResponse
+	(*AnnounceRequest)(nil),         // 29: mesh.v1.AnnounceRequest
+	(*AnnounceResponse)(nil),        // 30: mesh.v1.AnnounceResponse
+	(*InFlightRequest)(nil),         // 31: mesh.v1.InFlightRequest
+	(*InFlightResponse)(nil),        // 32: mesh.v1.InFlightResponse
 }
 var file_mesh_v1_mesh_proto_depIdxs = []int32{
 	0,  // 0: mesh.v1.Entry.type:type_name -> mesh.v1.EntryType
@@ -2108,19 +2234,21 @@ var file_mesh_v1_mesh_proto_depIdxs = []int32{
 	20, // 18: mesh.v1.ForwardService.Forward:input_type -> mesh.v1.ForwardRequest
 	24, // 19: mesh.v1.ClusterService.Join:input_type -> mesh.v1.JoinRequest
 	27, // 20: mesh.v1.ClusterService.RemoveNode:input_type -> mesh.v1.RemoveNodeRequest
-	29, // 21: mesh.v1.ClusterService.InFlight:input_type -> mesh.v1.InFlightRequest
-	3,  // 22: mesh.v1.RaftService.RequestVote:output_type -> mesh.v1.RequestVoteResponse
-	8,  // 23: mesh.v1.RaftService.AppendEntries:output_type -> mesh.v1.AppendEntriesResponse
-	11, // 24: mesh.v1.RaftService.InstallSnapshot:output_type -> mesh.v1.InstallSnapshotResponse
-	13, // 25: mesh.v1.RaftService.TimeoutNow:output_type -> mesh.v1.TimeoutNowResponse
-	15, // 26: mesh.v1.RaftService.Propose:output_type -> mesh.v1.ProposeResponse
-	17, // 27: mesh.v1.RaftService.ReadIndex:output_type -> mesh.v1.ReadIndexResponse
-	23, // 28: mesh.v1.ForwardService.Forward:output_type -> mesh.v1.ForwardResponse
-	25, // 29: mesh.v1.ClusterService.Join:output_type -> mesh.v1.JoinResponse
-	28, // 30: mesh.v1.ClusterService.RemoveNode:output_type -> mesh.v1.RemoveNodeResponse
-	30, // 31: mesh.v1.ClusterService.InFlight:output_type -> mesh.v1.InFlightResponse
-	22, // [22:32] is the sub-list for method output_type
-	12, // [12:22] is the sub-list for method input_type
+	29, // 21: mesh.v1.ClusterService.Announce:input_type -> mesh.v1.AnnounceRequest
+	31, // 22: mesh.v1.ClusterService.InFlight:input_type -> mesh.v1.InFlightRequest
+	3,  // 23: mesh.v1.RaftService.RequestVote:output_type -> mesh.v1.RequestVoteResponse
+	8,  // 24: mesh.v1.RaftService.AppendEntries:output_type -> mesh.v1.AppendEntriesResponse
+	11, // 25: mesh.v1.RaftService.InstallSnapshot:output_type -> mesh.v1.InstallSnapshotResponse
+	13, // 26: mesh.v1.RaftService.TimeoutNow:output_type -> mesh.v1.TimeoutNowResponse
+	15, // 27: mesh.v1.RaftService.Propose:output_type -> mesh.v1.ProposeResponse
+	17, // 28: mesh.v1.RaftService.ReadIndex:output_type -> mesh.v1.ReadIndexResponse
+	23, // 29: mesh.v1.ForwardService.Forward:output_type -> mesh.v1.ForwardResponse
+	25, // 30: mesh.v1.ClusterService.Join:output_type -> mesh.v1.JoinResponse
+	28, // 31: mesh.v1.ClusterService.RemoveNode:output_type -> mesh.v1.RemoveNodeResponse
+	30, // 32: mesh.v1.ClusterService.Announce:output_type -> mesh.v1.AnnounceResponse
+	32, // 33: mesh.v1.ClusterService.InFlight:output_type -> mesh.v1.InFlightResponse
+	23, // [23:34] is the sub-list for method output_type
+	12, // [12:23] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -2146,7 +2274,7 @@ func file_mesh_v1_mesh_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mesh_v1_mesh_proto_rawDesc), len(file_mesh_v1_mesh_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

@@ -423,6 +423,7 @@ var ForwardService_ServiceDesc = grpc.ServiceDesc{
 const (
 	ClusterService_Join_FullMethodName       = "/mesh.v1.ClusterService/Join"
 	ClusterService_RemoveNode_FullMethodName = "/mesh.v1.ClusterService/RemoveNode"
+	ClusterService_Announce_FullMethodName   = "/mesh.v1.ClusterService/Announce"
 	ClusterService_InFlight_FullMethodName   = "/mesh.v1.ClusterService/InFlight"
 )
 
@@ -436,6 +437,10 @@ type ClusterServiceClient interface {
 	Join(ctx context.Context, in *JoinRequest, opts ...grpc.CallOption) (*JoinResponse, error)
 	// RemoveNode drains and removes a node. Followers forward it to the leader.
 	RemoveNode(ctx context.Context, in *RemoveNodeRequest, opts ...grpc.CallOption) (*RemoveNodeResponse, error)
+	// Announce updates the caller's registry entry. Any member accepts it, so a
+	// node whose address changed can be found again before it knows the leader.
+	// The node ID comes from the client certificate.
+	Announce(ctx context.Context, in *AnnounceRequest, opts ...grpc.CallOption) (*AnnounceResponse, error)
 	// InFlight reports the requests a draining node is still serving.
 	InFlight(ctx context.Context, in *InFlightRequest, opts ...grpc.CallOption) (*InFlightResponse, error)
 }
@@ -468,6 +473,16 @@ func (c *clusterServiceClient) RemoveNode(ctx context.Context, in *RemoveNodeReq
 	return out, nil
 }
 
+func (c *clusterServiceClient) Announce(ctx context.Context, in *AnnounceRequest, opts ...grpc.CallOption) (*AnnounceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AnnounceResponse)
+	err := c.cc.Invoke(ctx, ClusterService_Announce_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clusterServiceClient) InFlight(ctx context.Context, in *InFlightRequest, opts ...grpc.CallOption) (*InFlightResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(InFlightResponse)
@@ -488,6 +503,10 @@ type ClusterServiceServer interface {
 	Join(context.Context, *JoinRequest) (*JoinResponse, error)
 	// RemoveNode drains and removes a node. Followers forward it to the leader.
 	RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error)
+	// Announce updates the caller's registry entry. Any member accepts it, so a
+	// node whose address changed can be found again before it knows the leader.
+	// The node ID comes from the client certificate.
+	Announce(context.Context, *AnnounceRequest) (*AnnounceResponse, error)
 	// InFlight reports the requests a draining node is still serving.
 	InFlight(context.Context, *InFlightRequest) (*InFlightResponse, error)
 	mustEmbedUnimplementedClusterServiceServer()
@@ -505,6 +524,9 @@ func (UnimplementedClusterServiceServer) Join(context.Context, *JoinRequest) (*J
 }
 func (UnimplementedClusterServiceServer) RemoveNode(context.Context, *RemoveNodeRequest) (*RemoveNodeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveNode not implemented")
+}
+func (UnimplementedClusterServiceServer) Announce(context.Context, *AnnounceRequest) (*AnnounceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Announce not implemented")
 }
 func (UnimplementedClusterServiceServer) InFlight(context.Context, *InFlightRequest) (*InFlightResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InFlight not implemented")
@@ -566,6 +588,24 @@ func _ClusterService_RemoveNode_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterService_Announce_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AnnounceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).Announce(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_Announce_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).Announce(ctx, req.(*AnnounceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClusterService_InFlight_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(InFlightRequest)
 	if err := dec(in); err != nil {
@@ -598,6 +638,10 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveNode",
 			Handler:    _ClusterService_RemoveNode_Handler,
+		},
+		{
+			MethodName: "Announce",
+			Handler:    _ClusterService_Announce_Handler,
 		},
 		{
 			MethodName: "InFlight",

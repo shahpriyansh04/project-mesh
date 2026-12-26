@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"time"
 
 	"google.golang.org/grpc"
 )
@@ -72,6 +73,10 @@ type DispatchRequest struct {
 	Request *http.Request
 	// Exclude lists copies that must not be chosen.
 	Exclude []CopyID
+	// StartBy is the wall-clock time after which the request must not be sent
+	// any more: if no byte has been written by then, Dispatch gives up with
+	// ErrNotSent. Zero means no limit.
+	StartBy time.Time
 }
 
 // Dispatcher sends one request to one healthy copy on any node. It never
