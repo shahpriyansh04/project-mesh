@@ -18,7 +18,7 @@ The leader only writes the assignment. It holds no connection to an agent, so a 
 
 `queued → running → completed | failed | cancelled`, with `waiting_approval` and `waiting_outcome` in between.
 
-1. `create`: the start key (or a random one) gives the task ID, so a repeat finds the same task. A repeat with another agent, input or limits is a conflict. At most 1000 unfinished tasks, and 256 MB saved for all tasks; beyond that a start is refused.
+1. `create`: the start key (or a random one) gives the task ID, so a repeat finds the same task. A repeat with another agent, input or limits is a conflict. At most 1000 unfinished tasks, and 256 MB saved for all tasks; beyond that a start is refused. Beyond 512 MB no further step starts either: the task that asks for one fails.
 2. `assign(task, turn+1, copy, node, session, token)`: only for a queued task, and only if the copy is a registered agent copy of that service. The token is `<turn>.<random>`, new for each turn. A token whose turn is lower than the task's gets `not_owner`; any other wrong one gets `bad_token`.
 3. The runner on the owner's node sends `POST /run` to the copy and keeps the connection open for the whole turn. No other time limit than the running time.
 4. `begin_step`, `finish_step`, see below.
@@ -83,7 +83,7 @@ An answer can take as long as the call. If the connection breaks, sending the sa
    - Step `n` exists: another hash → fail the task, mismatch. Done or refused → return it, replayed. Started → return it, so that the caller continues with 2.
    - `n` is not the next number, or the step before is unfinished → invalid.
    - A limit is reached → fail the task with the reason `step limit`, `token limit`, `time limit` or `size limit`.
-   - The matching rule asks for approval → save the step as waiting and the task as `waiting_approval`; the turn ends. The rule is read from the replicated state, so all nodes agree.
+   - The matching rule asks for approval → save the step as waiting and the task as `waiting_approval`; the turn ends. The rule is read from the replicated state, so all nodes agree. A `HEAD` also needs approval if the rule for `GET` asks for it.
    - Otherwise save the step as started. A value step is saved as done with its value at once.
 2. The request goes to `core.Protector` with the key `core.StepKey(task, n)`. If another attempt is in progress, wait for its record.
 3. The answer is committed by `finish_step(task, turn, n, response, tokens)`, and only then returned. It is accepted from the current turn also when the task was cancelled or failed meanwhile. A second finish changes nothing.

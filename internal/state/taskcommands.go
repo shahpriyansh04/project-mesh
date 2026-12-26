@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ const (
 	reasonTokens    = "token limit"
 	reasonTime      = "time limit"
 	reasonSize      = "size limit"
+	reasonStorage   = "the storage for all tasks is full"
 	reasonCancelled = "cancelled"
 )
 
@@ -219,7 +221,7 @@ func (c beginStep) apply(d *data) (any, error) {
 		}
 		return BeginStepResult{Verdict: StepGo}, nil
 	}
-	rule, err := c.check(d, t)
+	approval, err := c.check(d, t)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +230,11 @@ func (c beginStep) apply(d *data) (any, error) {
 		Value: c.Value, Turn: c.Turn, StartedAt: c.Now,
 	}}
 	t = t.edit(c.Now)
-	if reason := t.reached(s.size(), c.Now); reason != "" {
+	reason := t.reached(s.size(), c.Now)
+	if reason == "" && d.taskBytes+s.size() > maxRunningTaskBytes {
+		reason = reasonStorage
+	}
+	if reason != "" {
 		t.leave(core.TaskFailed, reason, c.Now)
 		d.putTask(t)
 		return BeginStepResult{Verdict: StepStopped}, nil
@@ -239,7 +245,7 @@ func (c beginStep) apply(d *data) (any, error) {
 		s.State, s.FinishedAt = core.StepDone, c.Now
 		t.Progress, t.FruitlessRuns = true, 0
 		result = finishedStep(s, false)
-	case rule != nil && rule.Approval == core.ApprovalRequired:
+	case approval:
 		s.State = core.StepWaitingApproval
 		t.leave(core.TaskWaitingApproval, fmt.Sprintf("step %d needs approval", c.Number), c.Now)
 		result.Verdict = StepPaused
@@ -255,35 +261,36 @@ func finishedStep(s *step, replayed bool) BeginStepResult {
 	return BeginStepResult{Verdict: StepFinished, Step: &out, Replayed: replayed}
 }
 
-// check refuses a new step that cannot be saved, and returns its rule.
-func (c beginStep) check(d *data, t *task) (*core.Rule, error) {
+// check refuses a new step that cannot be saved, and reports whether it
+// needs approval.
+func (c beginStep) check(d *data, t *task) (approval bool, err error) {
 	if last := t.last(); c.Number != len(t.steps)+1 || (last != nil && !last.finished()) {
-		return nil, fmt.Errorf("%w: step %d is out of order: %d are saved, and steps run one after another",
+		return false, fmt.Errorf("%w: step %d is out of order: %d are saved, and steps run one after another",
 			core.ErrInvalid, c.Number, len(t.steps))
 	}
 	if c.Hash == "" || c.Request == nil || len(c.Request.Body) > core.MaxStepResult || len(c.Value) > core.MaxStepResult {
-		return nil, fmt.Errorf("%w: step %d has no request, or too large a one", core.ErrInvalid, c.Number)
+		return false, fmt.Errorf("%w: step %d has no request, or too large a one", core.ErrInvalid, c.Number)
 	}
 	switch c.Request.Kind {
 	case core.StepValue:
 		if len(c.Value) == 0 {
-			return nil, fmt.Errorf("%w: step %d has no value", core.ErrInvalid, c.Number)
+			return false, fmt.Errorf("%w: step %d has no value", core.ErrInvalid, c.Number)
 		}
-		return nil, nil
+		return false, nil
 	case core.StepCall:
 	default:
-		return nil, fmt.Errorf("%w: step %d is neither a call nor a value", core.ErrInvalid, c.Number)
+		return false, fmt.Errorf("%w: step %d is neither a call nor a value", core.ErrInvalid, c.Number)
 	}
 	path, _, _, err := SplitStepPath(c.Request.Path)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	for _, sc := range d.copies {
 		if sc.Service == c.Request.Service {
-			return d.matchRule(c.Request.Method, "/"+c.Request.Service+path), nil
+			return needsApproval(maps.Values(d.rules), c.Request.Method, "/"+c.Request.Service+path), nil
 		}
 	}
-	return nil, fmt.Errorf("%w: %q", core.ErrUnknownService, c.Request.Service)
+	return false, fmt.Errorf("%w: %q", core.ErrUnknownService, c.Request.Service)
 }
 
 // reached returns the limit that forbids another step of the given size, or "".

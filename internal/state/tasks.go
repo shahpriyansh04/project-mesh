@@ -16,9 +16,12 @@ import (
 // Limits of all tasks together. Every node holds them in memory. Like the
 // limits in core they are part of the state machine.
 const (
-	maxOpenTasks     = 1000
-	maxAllTaskBytes  = 256 << 20
-	maxFruitlessRuns = 5
+	maxOpenTasks    = 1000
+	maxAllTaskBytes = 256 << 20 // beyond it no task starts
+	// maxRunningTaskBytes leaves the running tasks room to finish. Beyond it no
+	// further step starts.
+	maxRunningTaskBytes = 512 << 20
+	maxFruitlessRuns    = 5
 	// maxReason limits the text an agent gives for its failure, in bytes.
 	maxReason = 1000
 )

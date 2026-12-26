@@ -51,7 +51,7 @@ func weakensApproval(before, after []core.Rule) bool {
 	}
 	for _, r := range all {
 		for _, path := range samplePaths(r, longest) {
-			if needsApproval(state.MatchRule(before, r.Method, path)) && !needsApproval(state.MatchRule(after, r.Method, path)) {
+			if state.NeedsApproval(before, r.Method, path) && !state.NeedsApproval(after, r.Method, path) {
 				return true
 			}
 		}

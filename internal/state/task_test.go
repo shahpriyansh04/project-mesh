@@ -766,3 +766,39 @@ func TestHugeRunningTimeIsRefused(t *testing.T) {
 		t.Errorf("err = %v; the limit would overflow and stop every task at once", err)
 	}
 }
+
+func TestRunningTasksHaveATotalSize(t *testing.T) {
+	f := newTaskFixture(t, false)
+	f.create(core.TaskLimits{})
+	f.assign(1)
+	f.s.d.taskBytes += maxRunningTaskBytes
+	if v := f.begin(1, 1, call("bookings")).Verdict; v != StepStopped {
+		t.Errorf("step over the size of all tasks: %s", v)
+	}
+	f.want(core.TaskFailed, reasonStorage)
+}
+
+func TestNeedsApproval(t *testing.T) {
+	rule := func(method, path string, approval core.ApprovalPolicy) core.Rule {
+		return core.Rule{Method: method, Path: path, IdempotencyKey: core.KeyOptional, Approval: approval}
+	}
+	rules := []core.Rule{
+		rule("GET", "/pay/*", core.ApprovalRequired), rule("GET", "/pay/list", core.ApprovalNone),
+		rule("HEAD", "/pay/x", core.ApprovalNone), rule("HEAD", "/pay/list", core.ApprovalRequired),
+	}
+	for _, tt := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/pay/x", true},
+		{"HEAD", "/pay/y", true},
+		{"HEAD", "/pay/x", true}, // its own rule does not lift the one for GET
+		{"GET", "/pay/list", false},
+		{"HEAD", "/pay/list", true},
+		{"POST", "/pay/x", false},
+	} {
+		if got := NeedsApproval(rules, tt.method, tt.path); got != tt.want {
+			t.Errorf("%s %s: %v, want %v", tt.method, tt.path, got, tt.want)
+		}
+	}
+}

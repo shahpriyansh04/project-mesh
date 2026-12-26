@@ -189,8 +189,9 @@ func (m *mesh) settle(key string) {
 func (m *mesh) checkEnd(id string, steps int) {
 	m.t.Helper()
 	task, saved, _ := m.truth.Task(id)
-	// Agents that die again and again may end the task for good.
-	if task.State == core.TaskFailed && task.FruitlessRuns == maxOwners {
+	// Agents that die again and again may end the task for good. A late answer
+	// may then still be saved, which resets the counter but not the reason.
+	if task.State == core.TaskFailed && strings.Contains(task.Reason, "runs in a row") {
 		m.t.Logf("%s failed after %d turns", id, task.Turn)
 	} else if task.State != core.TaskCompleted || len(saved) != steps {
 		m.t.Errorf("%s ended as %s (%s) with %d steps", id, task.State, task.Reason, len(saved))

@@ -3,20 +3,29 @@ package state
 import (
 	"iter"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 )
 
-// MatchRule returns the one of rules that governs a mesh path, or nil. It picks
-// like Store.MatchRule, for rules that are not in the store.
-func MatchRule(rules []core.Rule, method, path string) *core.Rule {
-	return mostSpecific(slices.Values(rules), method, path)
-}
-
 func (d *data) matchRule(method, path string) *core.Rule {
 	return mostSpecific(maps.Values(d.rules), method, path)
+}
+
+// NeedsApproval reports whether a step with this request must be approved under
+// rules. A HEAD is held to the rule for GET as well, because many services run
+// the same code for both.
+func NeedsApproval(rules []core.Rule, method, path string) bool {
+	return needsApproval(slices.Values(rules), method, path)
+}
+
+func needsApproval(rules iter.Seq[core.Rule], method, path string) bool {
+	if r := mostSpecific(rules, method, path); r != nil && r.Approval == core.ApprovalRequired {
+		return true
+	}
+	return method == http.MethodHead && needsApproval(rules, http.MethodGet, path)
 }
 
 // mostSpecific returns the matching rule that goes before all others: an exact
