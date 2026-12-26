@@ -344,7 +344,7 @@ func (c finishStep) apply(d *data) (any, error) {
 		return nil, fmt.Errorf("%w: step %d is %s, not started", core.ErrConflict, c.Number, old.State)
 	}
 	resp := c.Response
-	if size := responseSize(&resp); size > core.MaxStepResult || t.bytes+size > core.MaxTaskBytes {
+	if len(resp.Body) > core.MaxStepResult || t.bytes+responseSize(&resp) > core.MaxTaskBytes {
 		resp = core.SavedResponse{StatusCode: resp.StatusCode, BodyOmitted: true}
 	}
 	s := *old
