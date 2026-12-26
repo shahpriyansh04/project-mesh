@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,6 +248,135 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 	if err := restored.Restore(bytes.NewReader([]byte("junk"))); err == nil || len(restored.Nodes()) != 1 {
 		t.Error("a bad snapshot must fail and keep the old state")
+	}
+}
+
+// fill completes n records with bodies of size bytes, sharing one array.
+func fill(d *data, from, n, size int, body []byte) {
+	for i := from; i < from+n; i++ {
+		d.putRecord(core.Record{
+			Key: core.RecordKey{Service: "s", Method: "POST", Path: "/", Key: strconv.Itoa(1000 - i)}, State: core.RecordCompleted,
+			AttemptID: strconv.Itoa(i), Response: &core.SavedResponse{StatusCode: 200, Header: http.Header{"A": {"b"}}, Body: body[:size]},
+		})
+	}
+}
+
+func (d *data) checkBodies(t *testing.T) {
+	t.Helper()
+	sum, count := 0, 0
+	for _, r := range d.records {
+		if r.Response != nil && len(r.Response.Body) > 0 {
+			sum += len(r.Response.Body)
+			count++
+		}
+	}
+	if sum != d.bodyBytes || count != len(d.bodies) || sum > maxSavedBytes {
+		t.Errorf("%d bodies with %d bytes, but %d with %d are accounted for", count, sum, len(d.bodies), d.bodyBytes)
+	}
+}
+
+func TestSavedBodiesHaveATotalLimit(t *testing.T) {
+	const size, fits = 4 << 20, maxSavedBytes / (4 << 20)
+	body := make([]byte, size)
+	s := NewStore()
+	d := &s.d
+	fill(d, 0, fits, size, body)
+	d.checkBodies(t)
+	if len(d.bodies) != fits {
+		t.Fatalf("%d bodies kept, want %d", len(d.bodies), fits)
+	}
+	before := s.Snapshot().(snapshot)
+	fill(d, fits, 3, size, body)
+	d.checkBodies(t)
+	if len(before.d.bodies) != fits || before.d.bodies[0] == nil {
+		t.Error("a snapshot changed after its capture")
+	}
+	if len(d.records) != fits+3 {
+		t.Errorf("%d records, want %d", len(d.records), fits+3)
+	}
+	for i := range fits + 3 {
+		r, _ := s.Record(core.RecordKey{Service: "s", Method: "POST", Path: "/", Key: strconv.Itoa(1000 - i)})
+		if omitted := i < 3; r.Response.BodyOmitted != omitted || (len(r.Response.Body) == 0) != omitted || r.Response.Header.Get("A") != "b" {
+			t.Errorf("record %d: omitted %v with %d bytes", i, r.Response.BodyOmitted, len(r.Response.Body))
+		}
+	}
+}
+
+// A replica that started from a snapshot must go on dropping the same bodies.
+func TestBodyLimitSurvivesARestore(t *testing.T) {
+	const size = 1 << 20
+	body := make([]byte, size)
+	s := NewStore()
+	fill(&s.d, 0, 10, 100, body)
+	var buf bytes.Buffer
+	_, err := s.Snapshot().WriteTo(&buf)
+	must(t, err)
+	restored := NewStore()
+	must(t, restored.Restore(&buf))
+	for _, d := range []*data{&s.d, &restored.d} {
+		_, err := purgeCompleted{Before: time.Time{}.Add(1)}.apply(d)
+		must(t, err)
+		d.checkBodies(t)
+		if len(d.records) != 0 || len(d.bodies) != 0 {
+			t.Error("purged bodies are still held")
+		}
+		fill(d, 0, 10, 100, body)
+	}
+	buf.Reset()
+	_, err = s.Snapshot().WriteTo(&buf)
+	must(t, err)
+	must(t, restored.Restore(&buf))
+	for _, d := range []*data{&s.d, &restored.d} {
+		fill(d, 10, maxSavedBytes/size, size, body)
+		fill(d, 500, 1, 0, body)
+		d.checkBodies(t)
+	}
+	for key, a := range s.d.records {
+		if b := restored.d.records[key]; b == nil || a.Response.BodyOmitted != b.Response.BodyOmitted {
+			t.Fatalf("replicas differ at attempt %s", a.AttemptID)
+		}
+	}
+	for i := range s.d.bodies {
+		if s.d.bodies[i].Key != restored.d.bodies[i].Key {
+			t.Fatalf("replicas will drop different bodies next")
+		}
+	}
+}
+
+// largestWrite notes the size of the largest single write.
+type largestWrite struct{ largest, total int }
+
+func (w *largestWrite) Write(p []byte) (int, error) {
+	w.largest = max(w.largest, len(p))
+	w.total += len(p)
+	return len(p), nil
+}
+
+func TestSnapshotIsStreamed(t *testing.T) {
+	s := NewStore()
+	fill(&s.d, 0, 100, 100<<10, make([]byte, 100<<10))
+	var w largestWrite
+	n, err := s.Snapshot().WriteTo(&w)
+	must(t, err)
+	if n != int64(w.total) || w.total < 10<<20 || w.largest > 1<<20 {
+		t.Errorf("wrote %d (reported %d) bytes in pieces up to %d", w.total, n, w.largest)
+	}
+}
+
+func TestDamagedSnapshotIsRefused(t *testing.T) {
+	s, c, _ := newFixture(false)
+	begin(t, c, "a1", "f")
+	var buf bytes.Buffer
+	_, err := s.Snapshot().WriteTo(&buf)
+	must(t, err)
+	full := buf.String()
+	head, _, _ := strings.Cut(full, "\n")
+	for name, in := range map[string]string{
+		"no records": head, "cut off": full[:len(full)-5], "more data": full + "{}", "old version": `{"version":1}`,
+	} {
+		if err := s.Restore(strings.NewReader(in)); err == nil || len(s.OpenRecords()) != 1 {
+			t.Errorf("%s: err = %v, %d open records; want an error and the old state", name, err, len(s.OpenRecords()))
+		}
 	}
 }
 

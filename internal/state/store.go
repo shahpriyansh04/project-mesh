@@ -6,8 +6,10 @@
 package state
 
 import (
+	"bufio"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -47,6 +49,10 @@ type data struct {
 	records map[core.RecordKey]*core.Record
 	// open indexes the records that are not completed.
 	open map[core.RecordKey]struct{}
+	// bodies holds the completed records with a saved body, in the order in
+	// which they completed, and bodyBytes the size of those bodies.
+	bodies    []*core.Record
+	bodyBytes int
 }
 
 func newData() data {
@@ -272,9 +278,11 @@ func sortedValues[K cmp.Ordered, V any](m map[K]V) []V {
 }
 
 // snapshotVersion guards against reading a snapshot of another format.
-const snapshotVersion = 1
+const snapshotVersion = 2
 
-type snapshotJSON struct {
+// snapshotHeader is the first JSON value of a snapshot. The records follow it
+// one by one, so that neither side holds the encoded whole in memory.
+type snapshotHeader struct {
 	Version int                `json:"version"`
 	Cluster *Cluster           `json:"cluster,omitempty"`
 	Nodes   []core.Node        `json:"nodes"`
@@ -282,7 +290,7 @@ type snapshotJSON struct {
 	Copies  []core.ServiceCopy `json:"copies"`
 	Rules   []core.Rule        `json:"rules"`
 	Tokens  []Token            `json:"tokens"`
-	Records []*core.Record     `json:"records"`
+	Records int                `json:"records"` // number of records that follow
 }
 
 type snapshot struct{ d data }
@@ -299,18 +307,26 @@ func (s *Store) Snapshot() io.WriterTo {
 		rules:   maps.Clone(s.d.rules),
 		tokens:  maps.Clone(s.d.tokens),
 		records: maps.Clone(s.d.records),
+		bodies:  slices.Clone(s.d.bodies),
 	}}
 }
 
-// WriteTo serializes the snapshot. Equal states produce equal bytes.
+// WriteTo serializes the snapshot. Equal states produce equal bytes. Records
+// with a body come last, in the order in which their bodies will be dropped.
 func (s snapshot) WriteTo(w io.Writer) (int64, error) {
 	records := make([]*core.Record, 0, len(s.d.records))
 	for _, r := range s.d.records {
-		records = append(records, r)
+		if r.State != core.RecordCompleted || r.Response == nil || len(r.Response.Body) == 0 {
+			records = append(records, r)
+		}
 	}
 	slices.SortFunc(records, func(a, b *core.Record) int { return compareRecords(*a, *b) })
+	records = append(records, s.d.bodies...)
+
 	cw := &countingWriter{w: w}
-	err := json.NewEncoder(cw).Encode(snapshotJSON{
+	bw := bufio.NewWriterSize(cw, 64<<10)
+	enc := json.NewEncoder(bw)
+	err := enc.Encode(snapshotHeader{
 		Version: snapshotVersion,
 		Cluster: s.d.cluster,
 		Nodes:   sortedValues(s.d.nodes),
@@ -318,8 +334,14 @@ func (s snapshot) WriteTo(w io.Writer) (int64, error) {
 		Copies:  sortedValues(s.d.copies),
 		Rules:   sortedValues(s.d.rules),
 		Tokens:  sortedValues(s.d.tokens),
-		Records: records,
+		Records: len(records),
 	})
+	for i := 0; i < len(records) && err == nil; i++ {
+		err = enc.Encode(records[i])
+	}
+	if err == nil {
+		err = bw.Flush()
+	}
 	if err != nil {
 		return cw.n, fmt.Errorf("write state snapshot: %w", err)
 	}
@@ -339,8 +361,9 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 
 // Restore implements core.StateMachine. On error the old state is kept.
 func (s *Store) Restore(r io.Reader) error {
-	var in snapshotJSON
-	if err := json.NewDecoder(r).Decode(&in); err != nil {
+	dec := json.NewDecoder(r)
+	var in snapshotHeader
+	if err := dec.Decode(&in); err != nil {
 		return fmt.Errorf("read state snapshot: %w", err)
 	}
 	if in.Version != snapshotVersion {
@@ -363,8 +386,15 @@ func (s *Store) Restore(r io.Reader) error {
 	for _, t := range in.Tokens {
 		d.tokens[t.Hash] = t
 	}
-	for _, rec := range in.Records {
-		d.putRecord(*rec)
+	for i := range in.Records {
+		var rec core.Record
+		if err := dec.Decode(&rec); err != nil {
+			return fmt.Errorf("read state snapshot: record %d of %d: %w", i+1, in.Records, err)
+		}
+		d.putRecord(rec)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("read state snapshot: data after the last record")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
