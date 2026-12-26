@@ -7,6 +7,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -150,7 +151,7 @@ func (d *Dispatcher) call(ctx context.Context, target core.ServiceCopy, req *htt
 	if target.NodeID == d.opts.NodeID {
 		call = d.local.call
 	}
-	resp, err := call(ctx, target, req)
+	resp, err := call(ctx, target, withKnownBody(req))
 	if err != nil {
 		d.attempts.Add(-1)
 		return nil, err
@@ -204,6 +205,30 @@ func (e *deadlineError) Error() string { return e.message }
 func (e *deadlineError) Unwrap() error { return context.DeadlineExceeded }
 
 func hasBody(r *http.Request) bool { return r.Body != nil && r.Body != http.NoBody }
+
+// withKnownBody settles what net/http leaves open: a body with ContentLength 0
+// has an unknown length. The protector passes empty bodies that way, and they
+// must not become "Transfer-Encoding: chunked", which some services refuse.
+func withKnownBody(r *http.Request) *http.Request {
+	if !hasBody(r) || r.ContentLength != 0 {
+		return r
+	}
+	out := *r
+	var first [1]byte
+	n, err := io.ReadFull(r.Body, first[:])
+	if errors.Is(err, io.EOF) {
+		_ = r.Body.Close() // read to the end
+		out.Body = http.NoBody
+		return &out
+	}
+	// Any other error shows up again when the body is read on.
+	out.ContentLength = -1
+	out.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(first[:n]), r.Body), r.Body}
+	return &out
+}
 
 func closeBody(r *http.Request) {
 	if r.Body != nil {

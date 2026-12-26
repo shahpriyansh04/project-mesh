@@ -55,6 +55,11 @@ func (d *Dispatcher) callRemote(ctx context.Context, target core.ServiceCopy, re
 		}
 		return nil, ambiguousError(ctx, doing, err)
 	}
+	call.missing = -1
+	if req.Method != http.MethodHead && head.GetStatusCode() != http.StatusNoContent &&
+		head.GetStatusCode() != http.StatusNotModified {
+		call.missing = head.GetContentLength()
+	}
 	return &http.Response{
 		StatusCode: int(head.GetStatusCode()),
 		Proto:      "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
@@ -71,6 +76,7 @@ type remoteCall struct {
 	request *http.Request
 	sent    chan struct{} // closed when send has returned
 	rest    []byte        // received but not yet read
+	missing int64         // bytes the peer still owes, or negative if unknown
 	err     error         // sticky read error
 }
 
@@ -87,11 +93,8 @@ func (c *remoteCall) send(id core.CopyID) {
 	header := c.request.Header.Clone()
 	removeHopByHop(header)
 	head.Headers = encodeHeader(header)
-	switch {
-	case !hasBody(c.request):
+	if !hasBody(c.request) {
 		head.ContentLength = 0
-	case head.ContentLength == 0:
-		head.ContentLength = -1 // net/http's convention for an unknown length
 	}
 	// A failed Send needs no handling: receiveHead reports why the stream ended.
 	if c.stream.Send(&meshv1.ForwardRequest{Payload: &meshv1.ForwardRequest_Head{Head: head}}) != nil {
@@ -134,6 +137,8 @@ func (c *remoteCall) Read(p []byte) (int, error) {
 	for len(c.rest) == 0 && c.err == nil {
 		msg, err := c.stream.Recv()
 		switch {
+		case errors.Is(err, io.EOF) && c.missing > 0:
+			c.err = fmt.Errorf("read the forwarded response: %w", io.ErrUnexpectedEOF)
 		case errors.Is(err, io.EOF):
 			c.err = io.EOF
 		case err != nil:
@@ -142,6 +147,9 @@ func (c *remoteCall) Read(p []byte) (int, error) {
 			c.err = fmt.Errorf("read the forwarded response: %w", &remoteFailure{msg.GetFailure()})
 		default:
 			c.rest = msg.GetChunk()
+			if c.missing > 0 {
+				c.missing = max(0, c.missing-int64(len(c.rest)))
+			}
 		}
 	}
 	if len(c.rest) == 0 {

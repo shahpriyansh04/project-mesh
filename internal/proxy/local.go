@@ -32,7 +32,7 @@ var errSealed = errors.New("connection abandoned before use")
 // the request has no body to rewind and its method is safe or it carries an
 // (X-)Idempotency-Key. The service may already have run it, so such requests
 // go through single, which never reuses a connection. Requests with a body are
-// safe on pooled connections because GetBody is never set.
+// safe on pooled connections because GetBody is never set on them.
 type localCaller struct {
 	pooled *http.Transport
 	single *http.Transport

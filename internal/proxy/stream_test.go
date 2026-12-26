@@ -11,12 +11,16 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/shahpriyansh04/project-mesh/internal/core"
+	"github.com/shahpriyansh04/project-mesh/internal/gen/meshv1"
 )
 
 var bothNodes = []core.NodeID{nodeA, nodeB}
@@ -95,6 +99,42 @@ func TestShortPathsAndEmptyBodies(t *testing.T) {
 			if r := m.do(tt.method, tt.path, nil); r.body != tt.want {
 				t.Errorf("%s: %s %s: service saw %q, want %q", node, tt.method, tt.path, r.body, tt.want)
 			}
+		}
+	}
+}
+
+func TestKeyedRequestsKeepTheirForm(t *testing.T) {
+	for _, node := range bothNodes {
+		m := newMesh(t, 10*time.Second)
+		m.add(node, "pay", func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			fmt.Fprintf(w, "%s %d %v %q", r.RequestURI, r.ContentLength, r.TransferEncoding, body)
+		})
+		for _, tt := range []struct{ path, body, want string }{
+			{"/pay/a%2Fb?x=%2F", "hello", `/a%2Fb?x=%2F 5 [] "hello"`},
+			{"/pay/empty", "", `/empty 0 [] ""`},
+			{"/pay", "", `/ 0 [] ""`},
+		} {
+			if r := m.do("POST", tt.path, strings.NewReader(tt.body), "Idempotency-Key", "k"); r.body != tt.want {
+				t.Errorf("%s: %s: service saw %s, want %s", node, tt.path, r.body, tt.want)
+			}
+		}
+	}
+}
+
+func TestUnknownLengthBodyIsNotLost(t *testing.T) {
+	for _, node := range bothNodes {
+		m := newMesh(t, 10*time.Second)
+		m.add(node, "pay", func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) })
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Body, r.ContentLength = oneShot{strings.NewReader("hello")}, 0
+		resp, _, err := m.a.Dispatch(t.Context(), core.DispatchRequest{Service: "pay", Request: r})
+		must(t, err)
+		body, err := io.ReadAll(resp.Body)
+		must(t, err)
+		resp.Body.Close()
+		if string(body) != "hello" {
+			t.Errorf("%s: service saw %q", node, body)
 		}
 	}
 }
@@ -263,6 +303,50 @@ func TestCutOffResponseIsNotComplete(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestShortForwardedResponse covers a peer that ends the stream cleanly but
+// early, which gRPC alone would report as the end of the body.
+func TestShortForwardedResponse(t *testing.T) {
+	m := newMesh(t, 10*time.Second)
+	m.addDown(nodeC, "pay")
+	m.serveForward(nodeC, scriptedPeer{fn: func(s grpc.BidiStreamingServer[meshv1.ForwardRequest, meshv1.ForwardResponse]) error {
+		must(t, s.Send(&meshv1.ForwardResponse{Payload: &meshv1.ForwardResponse_Head{
+			Head: &meshv1.ForwardResponseHead{StatusCode: 200, ContentLength: 10},
+		}}))
+		return s.Send(&meshv1.ForwardResponse{Payload: &meshv1.ForwardResponse_Chunk{Chunk: []byte("short")}})
+	}})
+	resp, _, err := m.a.Dispatch(t.Context(), core.DispatchRequest{
+		Service: "pay", Request: httptest.NewRequest(http.MethodGet, "/", nil),
+	})
+	must(t, err)
+	defer resp.Body.Close()
+	if body, err := io.ReadAll(resp.Body); !errors.Is(err, io.ErrUnexpectedEOF) || string(body) != "short" {
+		t.Errorf("got %q, %v", body, err)
+	}
+}
+
+// TestAbortedProtectedResponseIsCounted covers a Protector that panics.
+func TestAbortedProtectedResponseIsCounted(t *testing.T) {
+	m := newMesh(t, 10*time.Second)
+	m.add(nodeB, "pay", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "partial")
+		_ = http.NewResponseController(w).Flush()
+		panic(http.ErrAbortHandler)
+	})
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, m.ingress.URL+"/pay/", nil)
+	must(t, err)
+	req.Header.Set("Idempotency-Key", "k")
+	resp, err := m.ingress.Client().Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Error("the client saw a complete response")
+	}
+	if e := m.lastEvent(1); !e.Protected || e.Status != 200 {
+		t.Errorf("event %+v", e)
+	}
+	eventually(t, "no requests in flight", func() bool { return m.a.InFlight()+m.b.InFlight() == 0 })
 }
 
 // TestStalledUploadDoesNotOutliveItsRequest covers a client that stops sending:

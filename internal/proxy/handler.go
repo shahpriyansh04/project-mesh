@@ -70,7 +70,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Request) {
 	service, in := inbound(r)
-	event.Service, event.Path = service, in.URL.Path
+	path := in.URL.Path // decoded and relative to the service
+	event.Service, event.Path = service, path
 	store := h.opts.Dispatcher.opts.Store
 
 	if wantsUpgrade(r.Header) {
@@ -88,7 +89,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	}
 	// The decoded path is matched, so that an escaped spelling of an endpoint
 	// cannot avoid its rule.
-	rule := store.MatchRule(r.Method, "/"+service+in.URL.Path)
+	rule := store.MatchRule(r.Method, "/"+service+path)
 	required := rule != nil && rule.IdempotencyKey == core.KeyRequired
 	if (key != "" || required) && len(store.CopiesOf(service)) == 0 {
 		writeUnknownService(w, service)
@@ -97,8 +98,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	switch {
 	case key != "":
 		event.Protected = true
+		in.URL = r.URL // the protector takes the escaped path from the mesh URL
 		res := h.opts.Protector.ServeProtected(w, in, core.ProtectedRequest{
-			Service: service, Path: in.URL.Path, Key: key, Rule: rule,
+			Service: service, Path: path, Key: key, Rule: rule,
 		})
 		event.Copy, event.Replayed, event.State = res.Copy, res.Replay, res.State
 	case required:

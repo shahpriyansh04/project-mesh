@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -76,17 +79,35 @@ func (p fakePeers) Conn(id core.NodeID) (grpc.ClientConnInterface, error) {
 	return nil, fmt.Errorf("no connection to %s", id)
 }
 
-// passThrough is a Protector that makes one attempt and saves nothing.
+// passThrough is a Protector that saves nothing. It builds its single attempt
+// the way internal/idempotency does.
 type passThrough struct{ d *Dispatcher }
 
+// oneShot hides the type of a reader, as the real protector does.
+type oneShot struct{ io.Reader }
+
+func (oneShot) Close() error { return nil }
+
 func (p passThrough) ServeProtected(w http.ResponseWriter, r *http.Request, req core.ProtectedRequest) core.ProtectedResult {
-	resp, id, err := p.d.Dispatch(r.Context(), core.DispatchRequest{Service: req.Service, Request: r})
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		panic(http.ErrAbortHandler)
+	}
+	u := &url.URL{Path: req.Path, RawQuery: r.URL.RawQuery}
+	if raw, ok := strings.CutPrefix(r.URL.RawPath, "/"+req.Service); ok {
+		u.RawPath = raw
+	}
+	resp, id, err := p.d.Dispatch(context.WithoutCancel(r.Context()), core.DispatchRequest{Service: req.Service, Request: &http.Request{
+		Method: r.Method, URL: u, Header: r.Header.Clone(), Body: oneShot{bytes.NewReader(body)}, ContentLength: int64(len(body)),
+	}})
 	if err != nil {
 		writeFailure(w, req.Service, err)
 		return core.ProtectedResult{Copy: id, State: core.RecordUnknown}
 	}
 	defer resp.Body.Close()
-	_ = writeResponse(w, resp)
+	if writeResponse(w, resp) != nil {
+		panic(http.ErrAbortHandler)
+	}
 	return core.ProtectedResult{Copy: id, State: core.RecordCompleted}
 }
 
