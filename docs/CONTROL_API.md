@@ -2,7 +2,7 @@
 
 Served on `listen.control` together with the dashboard. JSON everywhere, times in RFC 3339 UTC. Errors use `{"error":{"code","message"}}`.
 
-**Access.** On a loopback address no login is needed. Otherwise every call except `POST /api/v1/login` and static files needs the session cookie. Requests whose `Host` is not the listen address, `localhost`, a loopback IP or the advertised host are refused (DNS rebinding), and state-changing or WebSocket requests with a foreign `Origin` are refused. Bodies are `application/json`.
+**Access.** On a loopback address no login is needed. Otherwise every call except `POST /api/v1/login` and static files needs the session cookie. Requests whose `Host` is not the listen address, `localhost`, a loopback IP or the advertised host are refused (DNS rebinding), and state-changing or WebSocket requests with a foreign `Origin` are refused. Bodies are `application/json`, without unknown fields. Without an `Origin` header (a script, not a browser) a call is not refused for its origin.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -15,14 +15,14 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `DELETE /api/v1/nodes/{id}` | Drains and removes. `204` when done; `409` code `would_break_majority` |
 | `POST /api/v1/join-tokens` | New single-use token with commands |
 | `GET /api/v1/services` | Services with their copies |
-| `POST /api/v1/services` `{"service","node_id","address","port","health_path"}` | Registers a running copy. `201` with the copy |
-| `DELETE /api/v1/copies?id={copy_id}` | Unregisters a copy. `204` |
+| `POST /api/v1/services` `{"service","node_id","address","port","health_path"}` | Registers a running copy. `201` with the copy. `node_id` defaults to this node, `address` to `127.0.0.1` and `health_path` to `/health` |
+| `DELETE /api/v1/copies?id={copy_id}` | Unregisters a copy. `204`, also if it is already gone |
 | `GET /api/v1/rules` | `{"rules":[Rule]}` |
-| `PUT /api/v1/rules` `Rule` | Adds or replaces a rule |
-| `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204` |
+| `PUT /api/v1/rules` `Rule` | Adds or replaces a rule. `200` with the rule |
+| `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204`, also if it is already gone |
 | `GET /api/v1/config` | This node's YAML file as `text/yaml`, with secrets masked |
 | `GET /api/v1/requests?limit=100` | `{"events":[Event]}`, recent requests seen by this node, newest first |
-| `GET /api/v1/events?type=raft&limit=100` | `{"events":[Event]}` |
+| `GET /api/v1/events?type=raft&limit=100` | `{"events":[Event]}`, newest first. Without `type`, all types except `request`. `limit` is at most 1000 |
 | `GET /api/v1/idempotency` | `{"counts":{"in_progress":0,"completed":0,"unknown":0},"open":[OpenRecord]}` |
 | `POST /api/v1/idempotency/resolve` | An operator settles an unknown record, see below |
 | `POST /api/v1/endpoint-checks` | Runs the F10 check, see below |
@@ -47,7 +47,7 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
  "raft_role":"leader","self":true}]}
 ```
 
-`raft_role` is `leader`, `voter`, `nonvoter` or `none`.
+`raft_role` is `leader`, `voter`, `nonvoter` or `none`. `since` is null for a node that gossip has never seen.
 
 `POST /api/v1/join-tokens`
 
@@ -67,13 +67,28 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 
 `Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…}}`. `Event` is `events.Event`.
 
-`OpenRecord` is `{"service","method","path","key","state","attempt_id","owner_node","reason","hook_phase","retry_allowed","created_at","updated_at"}`. The key is shown masked (first 4 characters and `…`).
+`OpenRecord` is `{"service","method","path","key","state","attempt_id","owner_node","reason","hook_phase","retry_allowed","created_at","updated_at"}`. The key is shown masked (its first 4 characters, but at most half of it, and `…`). `open` holds at most 1000 records, those that need an operator first; `counts` always covers all.
 
-`POST /api/v1/idempotency/resolve` takes `{"attempt_id","outcome":"completed"|"not_done","response":{"status_code","content_type","body"}}`. `response` is required for `completed`. `409` if the record is no longer unknown.
+`POST /api/v1/idempotency/resolve` takes `{"attempt_id","outcome":"completed"|"not_done","response":{"status_code","content_type","body"}}`. `response` is required for `completed`. `body` is any JSON value (not a string that holds JSON); its bytes are saved as they are. Leave it out for an empty body. `204` when done, `409` if the record is no longer unknown.
 
-`POST /api/v1/endpoint-checks` takes `{"service","steps":[{"method","path","body"}],"confirm_test_data":true}`. Each step is sent to a different copy in turn, then compared with a run on a single copy. The answer is `{"consistent":bool,"findings":[{"step":0,"path":"/cart","detail":"…"}]}`.
+`POST /api/v1/endpoint-checks` takes `{"service","steps":[{"method","path","body"}],"confirm_test_data":true}`. Each step is sent to a different copy in turn, then compared with a run on a single copy. `path` is within the service. `body` is any JSON value and is sent byte for byte; leave it out for a request without a body. The answer is `{"consistent":bool,"findings":[{"step":0,"path":"/cart","detail":"…"}]}`.
 
-`PUT /api/v1/faults` takes `{"peer":"<node id>","rule":{"block":true,"drop_rate":0,"delay_ms":0}}`; `GET` returns `{"rules":{"<node id>":{…}}}`; `DELETE` clears all.
+`PUT /api/v1/faults` takes `{"peer":"<node id>","rule":{"block":true,"drop_rate":0,"delay_ms":0}}`; `GET` returns `{"rules":{"<node id>":{…}}}`; `PUT` answers like `GET`; `DELETE` clears all with `204`.
+
+## Error codes
+
+| Status | Codes |
+| --- | --- |
+| 400 | `invalid`, `confirmation_required` |
+| 401 | `login_required`, `wrong_password` |
+| 403 | `forbidden_host`, `forbidden_origin` |
+| 404 | `not_found`, `node_unknown`, `unknown_service` |
+| 409 | `conflict`, `would_break_majority` |
+| 429 | `too_many_attempts`, with `Retry-After` |
+| 503 | `no_quorum` (not saved), `commit_unknown` (may have been saved), `not_ready`, `no_healthy_copy`, `too_many_streams` |
+| 504 | `timeout` |
+
+`405`, `413`, `415` and `500` carry `method_not_allowed`, `body_too_large`, `unsupported_media_type` and `internal`.
 
 ## WebSocket feed
 
@@ -82,4 +97,4 @@ The server sends JSON messages:
 - `{"type":"snapshot","status":…,"nodes":[…],"services":[…]}` at once, then at most twice a second when something changed, and at least every 5 s.
 - `{"type":"event","event":Event}` for each sampled event.
 
-The client sends nothing. It reconnects with a growing delay.
+The server closes the feed with status 1008 when the session ends and drops a client that does not keep up. The client sends nothing. It reconnects with a growing delay.
