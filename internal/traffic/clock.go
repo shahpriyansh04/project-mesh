@@ -5,9 +5,18 @@ import (
 	"time"
 )
 
-// clockJump is how far the wall clock may move ahead of the monotonic clock
-// before the machine counts as having slept.
-const clockJump = 2 * time.Second
+const (
+	// clockJump is how far the wall clock may leap ahead of the monotonic clock
+	// before the machine counts as having slept.
+	clockJump = 2 * time.Second
+	// The two clocks also drift apart, by far less than 1/driftPart of the time.
+	// That is followed, but by at most maxDrift at once: however long nobody
+	// read the clock, a sleep of more than clockJump+maxDrift is noticed.
+	driftPart = 1000
+	maxDrift  = 2 * time.Second
+	// followEvery limits how often following the drift costs a write.
+	followEvery = 10 * time.Second
+)
 
 // clock numbers the seconds since a start. Moving the wall clock back does not
 // disturb it. A monotonic clock may stand still while a laptop sleeps, so what
@@ -20,7 +29,8 @@ type clock struct {
 }
 
 type epoch struct {
-	skew time.Duration // of the wall clock against the monotonic one
+	skew time.Duration // expected of the wall clock against the monotonic one
+	seen time.Duration // monotonic time at which skew was set
 	add  int64         // seconds left out so far
 	from int64         // the first second that is covered from its beginning
 }
@@ -43,11 +53,18 @@ func (c *clock) at(passed, wall time.Duration) (number, from int64) {
 	for {
 		e, skew := c.epoch.Load(), wall-passed
 		number = int64(passed/time.Second) + e.add
-		if (skew - e.skew).Abs() <= clockJump {
+		since := max(0, passed-e.seen)
+		drift := min(since/driftPart, maxDrift)
+		expected := e.skew + min(max(skew-e.skew, -drift), drift)
+		leapt := (skew - expected).Abs() > clockJump
+		if !leapt && since < followEvery {
 			return number, e.from
 		}
-		next := &epoch{skew: skew, add: e.add, from: e.from}
-		if skew > e.skew {
+		next := &epoch{skew: expected, seen: passed, add: e.add, from: e.from}
+		if leapt {
+			next.skew = skew
+		}
+		if leapt && skew > expected {
 			next.add += slots
 			next.from = number + slots + 1
 		}
