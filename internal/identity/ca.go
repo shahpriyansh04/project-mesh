@@ -1,5 +1,10 @@
 // Package identity creates and checks who is who in a cluster: the cluster CA,
 // node certificates, join tokens and the identity file a node keeps on disk.
+//
+// Removal covers nodes that cooperate or are gone. Every member replicates the
+// CA key and the gossip key, and neither is rotated, so a former member with
+// bad intent could issue itself a new certificate. If a machine is stolen,
+// create the cluster anew.
 package identity
 
 import (
