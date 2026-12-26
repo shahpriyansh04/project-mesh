@@ -33,6 +33,7 @@
 3. With a key, whatever the method, `core.Protector` takes over and uses `core.Dispatcher` for one single attempt.
 4. The dispatcher picks round-robin among copies that are registered, announced healthy, and on a node that is not draining and not dead. Copies on suspected nodes are used only if no other is left.
 5. A local copy is called directly. A copy on another node is reached through `ForwardService` on that node, which calls exactly that copy and never routes again.
+6. The node where a request enters counts it when it ends, and the node that sends it to a copy counts that attempt when the response starts. The node that runs a forwarded request counts nothing, so sums over all nodes are exact. A request dropped before it was sent, because the client left or its time to start had passed, is no attempt. The counts cover the last minute, live in memory only and start over with the process, or after the machine has slept.
 
 `ErrNotSent` is the hinge of duplicate protection. It is returned only when no byte of the request can have reached the service: no copy, a failed dial, or a failure the remote node reports as `not_sent`. Everything else after the first byte is ambiguous.
 
