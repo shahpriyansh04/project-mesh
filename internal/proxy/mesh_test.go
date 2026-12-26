@@ -102,7 +102,7 @@ func (p passThrough) ServeProtected(w http.ResponseWriter, r *http.Request, req 
 		Method: r.Method, URL: u, Header: r.Header.Clone(), Body: oneShot{bytes.NewReader(body)}, ContentLength: int64(len(body)),
 	}})
 	if err != nil {
-		writeFailure(w, req.Service, err)
+		(&Handler{}).writeFailure(w, req.Service, err)
 		return core.ProtectedResult{Copy: id, State: core.RecordUnknown}
 	}
 	defer resp.Body.Close()
