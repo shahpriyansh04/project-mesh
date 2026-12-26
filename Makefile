@@ -2,7 +2,7 @@ VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GO_PACKAGES := ./cmd/... ./internal/...
 
-.PHONY: build check fmt lint test web proto release clean
+.PHONY: build check fmt lint test e2e fault bench web proto demo release clean
 
 build: ## Build bin/mesh for this machine
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ ./cmd/mesh
@@ -17,6 +17,18 @@ lint:
 
 test:
 	go test -race $(GO_PACKAGES)
+
+demo: ## Three nodes and the sample services on this machine
+	./scripts/demo.sh
+
+e2e: ## End-to-end tests with real node processes
+	go test -tags e2e -timeout 30m ./test/e2e
+
+fault: ## 100 randomized fault runs
+	FAULT_RUNS=100 FAULT_SUMMARY=$(CURDIR)/results/faults.json go test -tags e2e -timeout 60m ./test/fault
+
+bench: ## Measure and write docs/RESULTS.md
+	go run ./test/bench
 
 web: ## Rebuild the dashboard embedded in the binary
 	cd web && npm ci && npm run check && npm run build
