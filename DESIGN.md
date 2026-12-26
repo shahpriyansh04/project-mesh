@@ -53,6 +53,10 @@ Three steps: ground, panel, raised control. Panels have a hairline edge and a so
 - **What runs where:** services against machines as columns up to five machines, as a list of copies beyond that. A row opens to its copies and their actions.
 - **Buttons:** one filled blue button per view at most. Destructive actions are red only in the dialog that confirms them.
 
+## Terminal
+
+`mesh` in a terminal follows the same order: health sentence, problems, figures, then lists. It uses the same colors and state shapes (● ▲ ✕ ○). The request chart is drawn in Braille dots, 8 to a character. It keeps the terminal's own background, picks the light or dark colors to match it, and must stay usable at 80 by 24.
+
 ## Do's and Don'ts
 
 - Say "machine", "answering" and "down". Keep protocol words such as term or snapshot for the details.

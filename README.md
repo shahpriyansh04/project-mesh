@@ -34,17 +34,18 @@ On a Mac without Go, use the package that `make macos` builds. It holds the prog
 2. On the first machine, create the cluster and start it:
 
    ```sh
-   ./mesh init --name laptop-a --advertise 192.168.1.10
-   ./mesh run
+   ./mesh
    ```
 
-3. Open <http://localhost:8081>, choose **Add a machine**, and run the command it shows on the next machine. A token works once and expires after 10 minutes. On Windows:
+   It asks for a name and an address, then shows the cluster live in the terminal. The dashboard is at <http://localhost:8081>.
+
+3. Press `a` there, or choose **Add a machine** in the dashboard, and run the command it shows on the next machine. A token works once and expires after 10 minutes. On Windows:
 
    ```powershell
    .\mesh.exe join --server 192.168.1.10:7443 --token TOKEN --name laptop-b --advertise 192.168.1.11
    ```
 
-   Later, start that node with `mesh run`.
+   Without `--name` and `--advertise`, it asks for them. Later, start that node with `mesh` or `mesh run`.
 
 4. Start your services as usual and list them in that machine's `mesh.yaml`, or add them in the dashboard. Edits to the file are picked up while the node runs.
 
@@ -57,6 +58,17 @@ Call `http://localhost:8080/<service>/<path>` on any node.
 - `GET` and `HEAD` are tried once more on another copy if the first one fails. Other methods are sent once.
 - A request with an `Idempotency-Key` is recorded on a majority of nodes before it is sent. A repeat, on any node, gets the saved response and the header `Mesh-Idempotent-Replay: true`.
 - Errors made by the mesh carry the header `Mesh-Error`.
+
+## Use the terminal
+
+| Command | Does |
+| --- | --- |
+| `mesh` | Sets the machine up if needed, starts its node and shows the live view. If the node already runs, it only shows the view |
+| `mesh watch` | Shows the live view of a node that runs |
+| `mesh status` | Prints health, machines and services once |
+| `mesh run` | Runs the node and logs to the terminal, for services and scripts |
+
+A node that `mesh` starts stops when you quit, and logs to `mesh.log` in its data directory. `mesh help` lists all commands. Questions appear only in a terminal, so scripts pass flags as before.
 
 ## Configure it
 

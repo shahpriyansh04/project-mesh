@@ -23,6 +23,8 @@ Create the cluster once, then run the node. If more machines will join, use this
 ./mesh run
 ```
 
+Or run `./mesh` alone: it asks for the same details and shows the cluster in the terminal.
+
 Open <http://localhost:8081> for the dashboard. Start each service in a Terminal tab of its own, before or after the node:
 
 ```sh
