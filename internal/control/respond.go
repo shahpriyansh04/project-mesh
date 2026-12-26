@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -122,21 +121,4 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, out any) erro
 		return &apiError{http.StatusRequestEntityTooLarge, "body_too_large", fmt.Sprintf("the body is over %d bytes", limit)}
 	}
 	return badRequest("malformed JSON body: %v", err)
-}
-
-// payload is a request or response body inside a JSON document. A string
-// stands for its content and any other value for its own JSON text.
-type payload string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (p *payload) UnmarshalJSON(raw []byte) error {
-	raw = bytes.TrimSpace(raw)
-	switch {
-	case bytes.Equal(raw, []byte("null")):
-		return nil
-	case len(raw) > 0 && raw[0] == '"':
-		return json.Unmarshal(raw, (*string)(p))
-	}
-	*p = payload(raw)
-	return nil
 }

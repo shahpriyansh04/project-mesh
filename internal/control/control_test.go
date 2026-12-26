@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -427,13 +428,16 @@ func TestEndpointCheck(t *testing.T) {
 		return control.CheckResult{Consistent: true}, nil
 	}
 	a := f.want(http.StatusOK, "POST", "/api/v1/endpoint-checks",
-		`{"service":"payments","steps":[{"method":"POST","path":"/cart?u=1","body":"x"},{"method":"POST","path":"/cart","body":{"a":1}},{"method":"GET","path":"/cart"}],"confirm_test_data":true}`)
+		`{"service":"payments","steps":[{"method":"POST","path":"/cart?u=1","body":"x\"y"},{"method":"POST","path":"/cart","body":{"a": 1.0}},{"method":"GET","path":"/cart"}],"confirm_test_data":true}`)
 	if string(a.body) != `{"consistent":true,"findings":[]}` {
 		t.Errorf("answer = %s", a.body)
 	}
-	want := []control.CheckStep{{"POST", "/cart?u=1", "x"}, {"POST", "/cart", `{"a":1}`}, {"GET", "/cart", ""}}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("steps = %v, want %v", got, want)
+	want := []control.CheckStep{
+		{Method: "POST", Path: "/cart?u=1", Body: json.RawMessage(`"x\"y"`)},
+		{Method: "POST", Path: "/cart", Body: json.RawMessage(`{"a": 1.0}`)}, {Method: "GET", Path: "/cart"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("steps = %s, want %s with untouched bodies", got, want)
 	}
 	f.CheckEndpoint = func(context.Context, string, []control.CheckStep) (control.CheckResult, error) {
 		return control.CheckResult{Findings: []control.CheckFinding{{Step: 1, Path: "/cart", Detail: "differs"}}}, nil

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,7 +47,8 @@ type Resolver interface {
 type CheckStep struct {
 	Method string
 	Path   string // within the service
-	Body   string
+	// Body is the JSON value to send, byte for byte; empty for no body.
+	Body json.RawMessage
 }
 
 // CheckFinding describes one step that behaved differently across copies.
