@@ -132,6 +132,14 @@ func (s *Store) Removed(id core.NodeID) bool {
 	return ok
 }
 
+// Token returns the join token whose secret has the given hash.
+func (s *Store) Token(hash string) (Token, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	t, ok := s.d.tokens[hash]
+	return t, ok
+}
+
 // Copy returns a registered service copy.
 func (s *Store) Copy(id core.CopyID) (core.ServiceCopy, bool) {
 	s.mu.RLock()

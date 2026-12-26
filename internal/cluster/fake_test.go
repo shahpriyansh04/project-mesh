@@ -276,8 +276,9 @@ func (f fakeRaft) change(edit func(servers []core.RaftServer, at int) []core.Raf
 func (f fakeRaft) AddNonvoter(_ context.Context, id core.NodeID, addr string) error {
 	return f.change(func(s []core.RaftServer, at int) []core.RaftServer {
 		if at < 0 {
-			s = append(s, core.RaftServer{ID: id, Addr: addr})
+			return append(s, core.RaftServer{ID: id, Addr: addr})
 		}
+		s[at].Addr = addr
 		return s
 	}, id)
 }

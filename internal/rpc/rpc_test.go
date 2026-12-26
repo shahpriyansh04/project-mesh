@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -323,11 +324,11 @@ func TestFaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&meshv1.InstallSnapshotRequest{}); err != nil {
+	if err := stream.Send(&meshv1.InstallSnapshotRequest{LeaderId: string(client.NodeID)}); err != nil {
 		t.Fatal(err)
 	}
 	set(fault.Rule{Block: true})
-	if err := stream.Send(&meshv1.InstallSnapshotRequest{}); !errors.Is(err, fault.ErrInjected) {
+	if err := stream.Send(&meshv1.InstallSnapshotRequest{LeaderId: string(client.NodeID)}); !errors.Is(err, fault.ErrInjected) {
 		t.Errorf("Send on an open stream: %v", err)
 	}
 	if _, err := stream.CloseAndRecv(); status.Code(err) != codes.Canceled {
@@ -360,11 +361,124 @@ func TestFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if err := stream.Send(&meshv1.InstallSnapshotRequest{Chunk: make([]byte, 5<<20)}); err != nil {
+		if err := stream.Send(&meshv1.InstallSnapshotRequest{LeaderId: string(client.NodeID), Chunk: make([]byte, 5<<20)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if resp, err := stream.CloseAndRecv(); err != nil || resp.Term != 3 {
 		t.Errorf("stream = %v, %v", resp, err)
+	}
+}
+
+func TestSenderIsBoundToCertificate(t *testing.T) {
+	c := newCluster(t)
+	server, client := newIdentity(t, c), newIdentity(t, c)
+	addr, _ := serve(t, server, none)
+	pool, _ := newPool(t, client, at(addr), none)
+	raft := meshv1.NewRaftServiceClient(must[grpc.ClientConnInterface](t)(pool.Conn(server.NodeID)))
+	calls := map[string]func(id string) error{
+		"RequestVote": func(id string) error {
+			_, err := raft.RequestVote(t.Context(), &meshv1.RequestVoteRequest{CandidateId: id})
+			return err
+		},
+		"AppendEntries": func(id string) error {
+			_, err := raft.AppendEntries(t.Context(), &meshv1.AppendEntriesRequest{LeaderId: id})
+			return err
+		},
+		"TimeoutNow": func(id string) error {
+			_, err := raft.TimeoutNow(t.Context(), &meshv1.TimeoutNowRequest{LeaderId: id})
+			return err
+		},
+		"InstallSnapshot": func(id string) error {
+			stream, err := raft.InstallSnapshot(t.Context())
+			if err != nil {
+				return err
+			}
+			if err := stream.Send(&meshv1.InstallSnapshotRequest{LeaderId: id}); err != nil {
+				return err
+			}
+			if err := stream.Send(&meshv1.InstallSnapshotRequest{}); err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			resp, err := stream.CloseAndRecv()
+			if err == nil && resp.Term != 2 {
+				t.Errorf("snapshot of %q: %d messages arrived", id, resp.Term)
+			}
+			return err
+		},
+	}
+	for name, call := range calls {
+		for _, id := range []string{"", string(server.NodeID)} {
+			if err := call(id); status.Code(err) != codes.PermissionDenied || RefusedAsRemoved(err) {
+				t.Errorf("%s in the name of %q: %v", name, id, err)
+			}
+		}
+		// The test service does not implement the unary calls.
+		if err := call(string(client.NodeID)); err != nil && status.Code(err) != codes.Unimplemented {
+			t.Errorf("%s in its own name: %v", name, err)
+		}
+	}
+}
+
+func TestPoolRecoversFromOutdatedAddress(t *testing.T) {
+	c := newCluster(t)
+	server, client := newIdentity(t, c), newIdentity(t, c)
+	gone := must[net.Listener](t)(net.Listen("tcp", "127.0.0.1:0"))
+	gone.Close()
+	addr, _ := serve(t, server, none)
+	var known atomic.Value
+	known.Store(gone.Addr().String())
+	pool, _ := newPool(t, client, func(core.NodeID) (string, bool) { return known.Load().(string), true }, none)
+	broken := func() {
+		t.Helper()
+		if err := inFlight(t, pool, server.NodeID); status.Code(err) != codes.Unavailable {
+			t.Fatalf("call to the old address: %v", err)
+		}
+	}
+
+	broken()
+	old := must[grpc.ClientConnInterface](t)(pool.Conn(server.NodeID))
+	known.Store(addr)
+	pool.Prune() // ends calls that wait for the old address
+	if _, err := meshv1.NewClusterServiceClient(old).InFlight(t.Context(), &meshv1.InFlightRequest{}); status.Code(err) != codes.Canceled {
+		t.Errorf("call on the outdated connection: %v", err)
+	}
+	if err := inFlight(t, pool, server.NodeID); err != nil {
+		t.Errorf("after the change: %v", err)
+	}
+
+	known.Store(gone.Addr().String())
+	broken()
+	pool.Hint(server.NodeID, addr)
+	if err := inFlight(t, pool, server.NodeID); err != nil {
+		t.Errorf("with a hint: %v", err)
+	}
+	// Once the registry changes, it is newer than the hint.
+	known.Store("127.0.0.1:1")
+	broken()
+}
+
+func BenchmarkConn(b *testing.B) {
+	c, err := identity.NewCluster(time.Now())
+	if err != nil {
+		b.Fatal(err)
+	}
+	p, err := identity.NewPending()
+	if err != nil {
+		b.Fatal(err)
+	}
+	id, err := c.Issue(p, "n", time.Now())
+	if err != nil {
+		b.Fatal(err)
+	}
+	pool, err := NewPool(PoolOptions{Identity: id, Resolve: at("127.0.0.1:1"), Removed: none, Fault: fault.NewSwitch()})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer pool.Close()
+	for b.Loop() {
+		if _, err := pool.Conn("x"); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

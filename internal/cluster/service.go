@@ -29,6 +29,14 @@ func (s service) RemoveNode(ctx context.Context, req *meshv1.RemoveNodeRequest) 
 	return &meshv1.RemoveNodeResponse{}, nil
 }
 
+// Announce implements meshv1.ClusterServiceServer.
+func (s service) Announce(ctx context.Context, req *meshv1.AnnounceRequest) (*meshv1.AnnounceResponse, error) {
+	if err := s.m.handleAnnounce(ctx, req); err != nil {
+		return nil, toStatus(err)
+	}
+	return &meshv1.AnnounceResponse{}, nil
+}
+
 // InFlight implements meshv1.ClusterServiceServer. The barrier makes sure that
 // this node knows it is draining: only then is a zero final.
 func (s service) InFlight(ctx context.Context, _ *meshv1.InFlightRequest) (*meshv1.InFlightResponse, error) {

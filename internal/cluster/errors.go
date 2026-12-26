@@ -18,6 +18,7 @@ var (
 	ErrTokenUnknown    = errors.New("the join token is not valid for this cluster")
 	ErrVersionMismatch = errors.New("the mesh versions do not match")
 	ErrNameTaken       = errors.New("the node name is already taken")
+	ErrTooManyFailures = errors.New("too many failed joins; wait a minute and try again")
 	ErrNodeRemoved     = errors.New("this node ID was removed from the cluster and cannot return")
 )
 
@@ -32,6 +33,7 @@ var wireErrors = []struct {
 	{ErrTokenUsed, codes.PermissionDenied},
 	{ErrTokenUnknown, codes.PermissionDenied},
 	{ErrNodeRemoved, codes.PermissionDenied},
+	{ErrTooManyFailures, codes.ResourceExhausted},
 	{ErrVersionMismatch, codes.FailedPrecondition},
 	{ErrNameTaken, codes.AlreadyExists},
 	{core.ErrWouldBreakMajority, codes.FailedPrecondition},

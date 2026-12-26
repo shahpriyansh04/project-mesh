@@ -118,6 +118,9 @@ func (m *Manager) plan(draining map[core.NodeID]time.Time) *step {
 			return &step{"finish removal of", n.ID, func(ctx context.Context) error { return m.client.DeleteNode(ctx, n.ID) }}
 		case !inRaft:
 			return &step{"finish join of", n.ID, func(ctx context.Context) error { return m.opts.Raft.AddNonvoter(ctx, n.ID, n.PeerAddr) }}
+		case s.Addr != n.PeerAddr:
+			// Raft takes a known server as a change of address, never as a demotion.
+			return &step{"update the address of", n.ID, func(ctx context.Context) error { return m.opts.Raft.AddNonvoter(ctx, n.ID, n.PeerAddr) }}
 		case n.Draining:
 			if t, ok := draining[n.ID]; ok && time.Since(t) > abandonedAfter && !m.isRemoving(n.ID) {
 				return &step{"end abandoned removal of", n.ID, func(ctx context.Context) error { return m.client.SetDraining(ctx, n.ID, false) }}
