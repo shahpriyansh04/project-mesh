@@ -12,10 +12,10 @@ import { cluster, examples, run, until } from './helpers.mjs';
 const services = readdirSync(examples).filter((name) => existsSync(join(examples, name, 'server.js')));
 
 test('shared files are identical, and say so when they are started', async (t) => {
-  assert.equal(services.length, 8);
+  assert.equal(services.length, 9);
   for (const part of ['join.js', 'agent.js']) {
     const users = services.filter((name) => existsSync(join(examples, name, part)));
-    assert.equal(users.length, part === 'join.js' ? 8 : 2);
+    assert.equal(users.length, part === 'join.js' ? 9 : 3);
     const texts = users.map((name) => readFileSync(join(examples, name, part), 'utf8'));
     assert.equal(new Set(texts).size, 1, `${part} differs`);
     for (const name of users) {
@@ -139,6 +139,40 @@ test('trip uses another model server by its environment', async (t) => {
   await tripState(task, 'waiting_approval');
   assert.equal(task.steps[1].request.service, 'ollama');
   assert.equal(JSON.parse(task.steps[1].request.body).model, 'qwen3');
+});
+
+const greet = { name: 'greet', description: 'Greets.', call: 'GET /hello/', input: { name: 'Whom to greet' } };
+const saveNote = { name: 'save_note', description: 'Saves a note.', call: 'POST /notes/', input: { text: 'The note' } };
+
+test('assistant reaches a goal with the tools of the task', async (t) => {
+  const { mesh, serve, get } = await cluster(t);
+  for (const name of ['hello', 'notes', 'model', 'assistant']) await serve(name);
+  const task = mesh.start('assistant', { goal: 'Plan & ship', tools: [greet, saveNote] });
+  await until('the task ends', () => isFinal(task));
+  assert.equal(task.state, 'completed', task.reason);
+  assert.deepEqual(task.steps.map((s) => s.request.service), ['model', 'hello', 'model', 'notes', 'model']);
+  assert.deepEqual(task.result, { answer: 'Done. Tools used: greet, save_note.' });
+  assert.match(task.steps[1].response.body, /Hello, Plan & ship!/);
+  assert.deepEqual((await get('/notes/')).notes, [{ text: 'Plan & ship' }]);
+
+  for (const input of [{}, { goal: 'x', tools: [{ name: 'a', call: 'hello' }] }]) {
+    const bad = mesh.start('assistant', input);
+    await until('the bad task ends', () => isFinal(bad));
+    assert.deepEqual([bad.state, bad.steps.length], ['failed', 0]);
+  }
+});
+
+test('assistant accepts that a person refuses a tool', async (t) => {
+  const { mesh, serve, get } = await cluster(t);
+  for (const name of ['notes', 'model', 'assistant']) await serve(name);
+  mesh.rules.set('POST /notes', { method: 'POST', path: '/notes', approval: 'required' });
+  const task = mesh.start('assistant', { goal: 'x', tools: [saveNote] });
+  await until('the note waits', () => task.state === 'waiting_approval');
+  mesh.decide(task, 2, task.steps[1].hash, false);
+  await until('the task ends', () => isFinal(task));
+  assert.equal(task.state, 'completed', task.reason);
+  assert.match(task.steps[2].request.body, /a person refused this call/);
+  assert.deepEqual((await get('/notes/')).notes, []);
 });
 
 test('loop is stopped at its step limit', async (t) => {

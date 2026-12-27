@@ -6,8 +6,22 @@ import { callNode, HttpError, readJSON, reply, serve } from './join.js';
 
 const ORDER = /from (.+) to (.+) on (\d{4}-\d\d-\d\d)/;
 
+/**
+ * Uses each offered tool once, in order, with the goal as every argument. It
+ * understands nothing, but it lets the assistant run without a real model.
+ */
+function useTools(messages, tools) {
+  const used = messages.flatMap((m) => m.tool_calls ?? []).map((c) => c.function.name);
+  const next = tools.map((t) => t.function).find((t) => !used.includes(t.name));
+  if (!next) return { content: `Done. Tools used: ${used.join(', ')}.` };
+  const goal = messages.find((m) => m.role === 'user')?.content ?? '';
+  const names = Object.keys(next.parameters?.properties ?? {});
+  return { tool: next.name, args: Object.fromEntries(names.map((name) => [name, goal])) };
+}
+
 /** Decides what to say next: { content } or { tool, args }. */
-function decide(messages) {
+function decide(messages, tools) {
+  if (tools?.length > 0 && !tools.some((t) => t.function.name === 'book_flight')) return useTools(messages, tools);
   const last = messages.at(-1);
   if (last.role === 'user') {
     const [, from, to, date] = ORDER.exec(last.content) ?? [];
@@ -33,16 +47,16 @@ const count = (value) => Math.ceil(JSON.stringify(value).length / 4); // about o
 
 const routes = {
   'POST /v1/chat/completions': async (req, res) => {
-    const { model = 'scripted', messages, stream } = await readJSON(req);
+    const { model = 'scripted', messages, tools, stream } = await readJSON(req);
     if (stream) throw new HttpError(400, 'streaming is not supported');
     if (!Array.isArray(messages) || !messages.every((m) => typeof m?.content === 'string') || messages.length === 0) {
       throw new HttpError(400, 'send {"messages":[{"role":"user","content":"..."}]}');
     }
     let next;
     try {
-      next = decide(messages);
+      next = decide(messages, tools);
     } catch {
-      throw new HttpError(400, 'a tool message must hold a JSON object');
+      throw new HttpError(400, 'the tools or the messages are not valid');
     }
     const id = createHash('sha256').update(JSON.stringify(messages)).digest('hex').slice(0, 12);
     const message = { role: 'assistant', content: next.content ?? null };

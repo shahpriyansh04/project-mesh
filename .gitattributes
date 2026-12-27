@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.png binary
 internal/gen/** linguist-generated=true
+*.mp4 binary
+*.webp binary

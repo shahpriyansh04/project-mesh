@@ -74,10 +74,10 @@ want '"consistent":false' -H 'Content-Type: application/json' http://localhost:8
 # The agent and its tools.
 control=http://localhost:8081
 export BOOKINGS_FILE=$work/bookings.jsonl STEP_DELAY_MS=100
-for name in flights bookings model trip loop; do
+for name in flights bookings model trip loop assistant; do
   start "$name" node "$dir/$name/server.js"
 done
-for name in flights bookings model trip loop; do
+for name in flights bookings model trip loop assistant; do
   want "HTTP/1.1 200" "$mesh/$name/health"
 done
 
@@ -115,6 +115,16 @@ task=$(start_task trip-2 '{"agent":"trip","input":{}}')
 decide "$task" false
 want 'a person refused this booking' "$mesh/_mesh/tasks/$task"
 want '"count":1,"repeats":0' "$mesh/bookings/"
+
+# Any goal with any services as tools. The rule makes one of them wait for a person.
+curl -fsS -X PUT "$control/api/v1/rules" -H 'Content-Type: application/json' \
+  -d '{"method":"POST","path":"/notes","idempotency_key":"optional","approval":"required"}'
+task=$(start_task assistant-1 '{"agent":"assistant","input":{"goal":"Greet the team","tools":[
+  {"name":"greet","description":"Greets.","call":"GET /hello/","input":{"name":"Whom to greet"}},
+  {"name":"save_note","description":"Saves a note.","call":"POST /notes/","input":{"text":"The note"}}]}}')
+decide "$task" true
+want 'Tools used: greet, save_note.' "$mesh/_mesh/tasks/$task"
+want '"state":"completed"' "$mesh/_mesh/tasks/$task"
 
 task=$(start_task loop-1 '{"agent":"loop","input":{}}')
 want 'step limit' "$mesh/_mesh/tasks/$task"

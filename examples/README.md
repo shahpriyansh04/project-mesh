@@ -10,6 +10,7 @@ Small HTTP services and an agent in Node.js 20 or newer, to try the mesh with. T
 | `trip` | 9401 | An agent that books a flight, and goes on elsewhere if its machine dies |
 | `flights`, `bookings` | 9501, 9601 | Its tools. A person must approve each booking |
 | `model` | 9701 | A scripted stand-in for a language model, so that no real one is needed |
+| `assistant` | 9851 | An agent for any goal, with any services as its tools |
 | `loop` | 9801 | An agent that never ends, until the mesh stops it |
 
 ## Start
@@ -108,6 +109,19 @@ If you refuse, the agent hears about it and ends without a booking. To make a re
 curl http://localhost:8080/_mesh/tasks -H 'Content-Type: application/json' -d '{"agent":"loop","input":{}}'
 ```
 
+## Give an agent any goal
+
+`assistant` has no topic of its own. The task brings the goal and the tools, and a tool can be any service of the mesh. Start `node assistant/server.js` in a tab. It needs `model`, `hello` and `notes` here:
+
+```sh
+curl -X PUT http://localhost:8081/api/v1/rules -H 'Content-Type: application/json' -d '{"method":"POST","path":"/notes","idempotency_key":"optional","approval":"required"}'
+curl http://localhost:8080/_mesh/tasks -H 'Content-Type: application/json' -d '{"agent":"assistant","input":{"goal":"Greet the team","tools":[
+  {"name":"greet","description":"Greets someone.","call":"GET /hello/","input":{"name":"Whom to greet"}},
+  {"name":"save_note","description":"Saves a note.","call":"POST /notes/","input":{"text":"The note"}}]}}'
+```
+
+The first command makes the note wait for your approval. `call` is the method and the path of a service, and `input` names the arguments: a query for `GET`, a JSON body otherwise. The scripted model only uses each tool once, so connect a [real model](#use-a-real-model) for real goals.
+
 ## Kill the machine that runs the agent
 
 One command shows it all: it starts three nodes, approves the booking, kills the node of the agent right after it, and checks that there is exactly one booking. It uses its own ports and cleans up:
@@ -174,7 +188,7 @@ To bring the node back, run `./mesh run --config node2.yaml`. To end the demo fo
 
 ## Use a real model
 
-`trip` works with every server that has the OpenAI-compatible `POST /v1/chat/completions` and supports tools. With [Ollama](https://ollama.com), for example:
+`trip` and `assistant` work with every server that has the OpenAI-compatible `POST /v1/chat/completions` and supports tools. This has not been tested with a real model yet. With [Ollama](https://ollama.com), for example:
 
 ```sh
 ollama pull qwen3
@@ -183,7 +197,7 @@ curl -X PUT http://localhost:8081/api/v1/rules -H 'Content-Type: application/jso
 MODEL_SERVICE=ollama MODEL_NAME=qwen3 node trip/server.js
 ```
 
-The rule gives the model 5 minutes for an answer, and lets the mesh ask again if an answer was lost. Every copy of `trip` needs the same variables, as another model name is another step. `MODEL_PATH` changes the path, `/v1/chat/completions` by default.
+The rule gives the model 5 minutes for an answer, and lets the mesh ask again if an answer was lost. Every copy of the agent needs the same variables, as another model name is another step. `MODEL_PATH` changes the path, `/v1/chat/completions` by default.
 
 ## Write your own agent
 
@@ -209,4 +223,4 @@ await runAgent('my-agent', 9901, async (task) => {
 
 `PORT` sets a fixed port. `MESH_CONTROL` is the address of the node's control API, `http://127.0.0.1:8081` by default. A node whose dashboard needs a password refuses the registration; list the services in its `mesh.yaml` instead.
 
-`STEP_DELAY_MS` is the pause of `trip` (2000) and `loop` (500) after each new call. `bookings` keeps its data in `bookings/bookings.jsonl`, or in the file that `BOOKINGS_FILE` names; delete the file to start over. All copies of `bookings` must use the same file, so run them on one machine.
+`STEP_DELAY_MS` is the pause of `trip` and `assistant` (2000) and `loop` (500) after each new call. `bookings` keeps its data in `bookings/bookings.jsonl`, or in the file that `BOOKINGS_FILE` names; delete the file to start over. All copies of `bookings` must use the same file, so run them on one machine.
