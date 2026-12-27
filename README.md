@@ -1,19 +1,47 @@
 # Project Mesh
 
-A small service mesh that runs on a few ordinary machines, without Kubernetes. Services in any language call each other through a local node. The mesh finds a healthy copy, keeps working when a machine dies, and stops retries that carry an `Idempotency-Key` from running twice.
+Run your apps and AI agents as one system, on the machines you already have. Project Mesh is a small service mesh without Kubernetes: one Go program for macOS, Windows and Linux, with its own Raft implementation and a dashboard built in.
 
-It is one Go binary for macOS, Windows and Linux, with its own Raft implementation and a dashboard built in. It is a learning project, not production software.
+It is a learning project, not production software.
 
-```text
-            client or service
-                   │  http://localhost:8080/payments/charge
-        ┌──────────▼─────────┐        ┌────────────────────┐
-        │ node A             │  mTLS  │ node B             │
-        │ proxy · dashboard  ◄────────► proxy · dashboard  │
-        │ Raft · gossip      │        │ Raft · gossip      │
-        └──────────┬─────────┘        └──────────┬─────────┘
-              users, orders                   payments
-```
+[![An AI agent works on machine B, the machine dies, and machine C continues after the last finished step](docs/media/agent-takeover.webp)](docs/media/project-mesh.mp4)
+
+**[Watch the video](docs/media/project-mesh.mp4)** (under 3 minutes, no sound): the idea in 3D, then a live recording in which machines are killed.
+
+[Why](#why) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Try it](#try-it-on-one-machine) · [AI agents](#run-ai-agents) · [Results](#results) · [What I learnt](#what-i-learnt) · [Limits](#limits)
+
+## Why
+
+Running a few services on more than one machine raises questions that are easy to get wrong. Where is each service? What happens when a machine dies? Did the request that I am about to repeat already run?
+
+AI agents make this worse. A task takes minutes and many calls. A crash in the middle loses the work, and starting over can do the same thing twice.
+
+The usual answers need a cluster platform, a workflow engine and a database. I wanted to see how much of that fits into one program that runs on ordinary laptops, and to build the hard parts myself, consensus included, instead of only reading about them.
+
+## What it does
+
+| | |
+| --- | --- |
+| **Connects** | Every service is behind one local address. The mesh finds a healthy copy on any machine and spreads the load |
+| **Survives** | With three machines, any one can die, the leader included. Traffic moves away within seconds |
+| **Runs once** | A repeated request with an `Idempotency-Key` gets the saved answer. If an answer is lost, the mesh asks the service what happened and does not guess |
+| **Continues agents** | Every finished step of an agent is saved on most machines, so another one goes on with the next step |
+| **Asks first** | Steps that you name wait for a person. Steps, tokens and running time have limits, and a task can be cancelled |
+| **Secures** | Traffic between machines is encrypted, each has its own certificate, and a token to join works once |
+| **Shows** | Live map, requests, tasks, rules and events in the browser, and a live view in the terminal |
+| **Checks** | A test finds services whose copies give different answers |
+
+It works with any service that speaks HTTP/1.1, in any language and without changes to its code. An agent can have any goal, and any of your services can be its tools.
+
+## How it works
+
+![Three machines run the same program. A request enters at one gateway and goes to a service on another machine. An agent sends its steps through its gateway, which calls the tool and saves the finished step in a record that all machines share](docs/architecture/architecture.svg)
+
+- **Gateway:** the local address that apps call. It picks a healthy copy, here or on another machine.
+- **Shared record:** services, rules, saved answers and agent steps. An entry counts once most machines have it. This is Raft.
+- **Gossip:** the machines keep asking each other whether they are alive.
+
+There is also a [3D model](docs/architecture/index.html) that plays four scenarios. GitHub shows only its source: clone the repository and open the file in a browser. [ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
 
 ## Try it on one machine
 
@@ -25,7 +53,7 @@ make demo
 
 This starts three nodes and the [sample services](services/README.md), and prints a request to send and a node to kill. The dashboards are on ports 8181 to 8183.
 
-On a Mac without Go, use the package that `make macos` builds. It holds the program and three [example services](examples/README.md) for Node.js that register themselves.
+On a Mac without Go, use the package that `make macos` builds. It holds the program and the [example services](examples/README.md) for Node.js, which register themselves.
 
 ## Run it on three laptops
 
@@ -70,6 +98,43 @@ Call `http://localhost:8080/<service>/<path>` on any node.
 
 A node that `mesh` starts stops when you quit, and logs to `mesh.log` in its data directory. `mesh help` lists all commands. Questions appear only in a terminal, so scripts pass flags as before.
 
+## Run AI agents
+
+An agent is a service that you write, for example in Node.js. It calls models and tools as numbered steps through its node, and the mesh saves each step on a majority of nodes.
+
+- **Takeover:** when the agent or its machine dies, another copy gets the finished steps back and goes on. Finished steps do not run again.
+- **Approval:** a rule with `approval: required` holds a step until a person allows it on the Tasks page of the dashboard.
+- **Limits:** a task stops at its limit of steps, tokens or running time, or when you cancel it.
+
+An agent is a function whose calls go through the mesh. This is a whole one in Node.js:
+
+```js
+import { runAgent } from './agent.js';
+
+await runAgent('my-agent', 9901, async (task) => {
+  const found = await task.call('search', 'GET', '/?q=release');
+  const saved = await task.call('documents', 'POST', '/', { text: found.body });
+  return { status: saved.status };
+});
+```
+
+The [`assistant`](examples/assistant/server.js) example needs no code at all: a task brings the goal and the list of services to use as tools, and a model decides what to do next.
+
+```json
+{
+  "agent": "assistant",
+  "input": {
+    "goal": "Compare our options and save a summary",
+    "tools": [
+      { "name": "search", "description": "Finds information", "call": "GET /search/", "input": { "q": "What to find" } },
+      { "name": "save", "description": "Saves a text", "call": "POST /documents/", "input": { "text": "The text" } }
+    ]
+  }
+}
+```
+
+To see a takeover, run `scripts/agent-demo.sh`. It starts three nodes and an agent, kills the machine of the agent and shows that nothing ran twice. It needs Node.js 20 and Go, but no account with an AI provider: the model is a script. [examples/README.md](examples/README.md) shows how to do it by hand and how to connect a real model, and [AGENT_TASKS.md](docs/AGENT_TASKS.md) describes the interface for other languages.
+
 ## Configure it
 
 ```yaml
@@ -77,15 +142,16 @@ node:
   name: laptop-a
   advertise: 192.168.1.10
 services:
-  - name: payments
+  - name: reports
     port: 9003
     health_path: /health
 rules:
-  POST /payments:
+  POST /reports:
     idempotency_key: required
+    approval: required # agents must ask a person first
     on_unknown:
-      check: GET /payments/status?key={key}
-      notify: POST /alerts/payment-unknown
+      check: GET /reports/status?key={key}
+      notify: POST /alerts/report-unknown
 ```
 
 Everything else has a default, see [`internal/config/config.go`](internal/config/config.go). `mesh check-config` validates a file. The dashboard writes services and rules back into it.
@@ -103,7 +169,7 @@ The dashboard and the proxy listen on localhost. To open the dashboard to other 
 | One of three nodes is down | Everything continues |
 | Two of three nodes are down | Protected requests and changes are refused; other requests still reach healthy copies |
 
-It does **not** promise exactly-once execution. A service can charge a card and crash before it answers. The mesh then does not guess: it asks your check hook, and allows a retry only if the hook says that the first attempt did not happen and no longer can.
+It does **not** promise exactly-once execution. A service can do the work and crash before it answers. The mesh then does not guess: it asks your check hook, and allows a retry only if the hook says that the first attempt did not happen and no longer can.
 
 ## Results
 
@@ -111,12 +177,27 @@ Measured with three nodes on one 4-core Linux machine, with no real network betw
 
 | | Target | Measured |
 |---|---|---|
-| Recovery after the leader is killed | under 5 s | 1.4 s at worst; unprotected GETs did not fail at all |
-| Duplicate executions in 100 randomized fault runs | 0 | 0 in 14,435 executions |
-| Added p99 latency, unprotected | under 10 ms | 0.4 ms on the same node, 0.8 ms through another |
-| Added p99 latency, protected | report it | 3.9 ms (median of 3 rounds; one round had a p99 of 26 ms) |
+| Recovery after the leader is killed | under 5 s | 1.5 s at worst; unprotected GETs did not fail at all |
+| Duplicate executions in 100 randomized fault runs | 0 | 0 in 14,984 executions |
+| Repeated side effects in 100 fault runs with agent tasks | 0 | 0 in 800 tasks with 5,426 finished steps |
+| Takeover after the machine of an agent is killed | under 10 s | 7.5 s at worst |
+| Added p99 latency, unprotected | under 10 ms | 0.4 ms on the same node, 1.0 ms through another |
+| Added p99 latency, protected | report it | 3.8 ms (median of 3 rounds) |
+| Added p99 latency per agent step | report it | 3.3 ms over a protected request |
 
 Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
+
+## What I learnt
+
+- **"It failed" and "I don't know" are different answers.** If a connection breaks after the first byte was sent, nobody knows whether the work was done. Most of the duplicate protection follows from treating *unknown* as a state of its own.
+- **Exactly once is a promise the network cannot keep.** What works is an agreement: the mesh remembers keys and answers, and the service can say what happened.
+- **Alive and agreed are two problems.** Gossip notices a dead machine quickly but can be wrong. Raft is never allowed to be wrong, so it needs a majority. Each decision has to use the right one.
+- **A dead machine may only be slow.** When an agent moves, the old copy may still be running. Every takeover gets a higher turn number, and steps from an older turn are refused.
+- **Saved steps need repeatable code.** Another machine can only continue an agent if the agent takes the same steps again. Time, random numbers and model answers have to be saved steps too.
+- **A restart is a failure as well.** A node that had just started answered "unknown service", because it had not loaded the shared state yet. Now it says that it is not ready.
+- **Safety rules are attacked at the edges.** An approval for `GET` could be avoided with `HEAD`, and the path that was approved could differ from the path that was sent. A person must approve exactly the bytes that leave.
+- **Random failures find what planned tests miss.** Killing nodes and cutting connections at random, then checking the whole history, gave me more confidence than any single test.
+- **Safety has a price, so measure it.** Asking a majority before each protected request costs a few milliseconds. That is why it is a choice per request.
 
 ## Limits
 
@@ -125,6 +206,9 @@ Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) hold
 - Requests are buffered to be hashed if they carry a key (10 MB at most). Saved responses are limited to 1 MB each and 256 MB in total, and kept for 24 hours.
 - Every member holds the cluster's CA key, so that any of them can admit a node. Treat each data directory as a secret, and create a new cluster if a machine is stolen: removing a node does not take the key away from it.
 - Gossip keys and certificates are not rotated.
+- An agent must take the same steps in the same order when it runs again. A tool must accept an `Idempotency-Key` or offer a check, or a lost answer waits for a person.
+- Approval guards against mistakes, not against malware: a program that can edit `mesh.yaml` can change the rules.
+- Upgrade all nodes before you start the first agent task.
 
 ## Development
 
@@ -132,7 +216,7 @@ Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) hold
 | --- | --- |
 | `make check` | Lint and race tests |
 | `make e2e` | End-to-end tests with real processes, one or more per requirement |
-| `make fault` | 100 randomized fault runs, checked with Porcupine |
+| `make fault` | 200 randomized fault runs: 100 with keyed requests, checked with Porcupine, and 100 with agent tasks |
 | `make bench` | Measures and writes `docs/RESULTS.md` (needs k6 and Nginx) |
 | `make web` | Rebuilds the dashboard |
 

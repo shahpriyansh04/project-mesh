@@ -19,13 +19,25 @@ import (
 // statusClientGone is logged, never sent, when the client left before an answer.
 const statusClientGone = 499
 
-// HandlerOptions holds what a Handler needs. All fields are required.
+// internalPrefix starts the paths served by the mesh itself. No service can
+// have this name.
+const internalPrefix = "/_mesh/"
+
+// HandlerOptions holds what a Handler needs. All fields but Internal are
+// required.
 type HandlerOptions struct {
 	Dispatcher *Dispatcher
 	Protector  core.Protector
-	Config     config.Proxy
-	Events     *events.Bus
-	Logger     *slog.Logger
+	// Internal serves the paths below /_mesh/. It receives the client's request
+	// unchanged. Without it they are answered with 404.
+	Internal http.Handler
+	// Ready reports whether this node has seen the whole service list since its
+	// start. Until then an unknown service is answered with 503, not 404.
+	// Without it the node counts as ready.
+	Ready  func() bool
+	Config config.Proxy
+	Events *events.Bus
+	Logger *slog.Logger
 }
 
 // Handler is the ingress. It serves http://<proxy>/<service>/<path>.
@@ -76,12 +88,20 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	event.Service, event.Path = service, path
 	store := h.opts.Dispatcher.opts.Store
 
-	if wantsUpgrade(r.Header) {
-		writeError(w, http.StatusNotImplemented, "upgrade_unsupported", "protocol upgrades are not supported")
-		return
-	}
 	if self, ok := store.Node(h.opts.Dispatcher.opts.NodeID); ok && self.Draining {
 		writeError(w, http.StatusServiceUnavailable, "draining", "this node is leaving the mesh")
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, internalPrefix) {
+		if h.opts.Internal == nil {
+			writeError(w, http.StatusNotFound, "not_found", "there is nothing at this path")
+			return
+		}
+		h.opts.Internal.ServeHTTP(w, r)
+		return
+	}
+	if wantsUpgrade(r.Header) {
+		writeError(w, http.StatusNotImplemented, "upgrade_unsupported", "protocol upgrades are not supported")
 		return
 	}
 	key, err := idempotencyKey(r.Header)
@@ -94,7 +114,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	rule := store.MatchRule(r.Method, "/"+service+path)
 	required := rule != nil && rule.IdempotencyKey == core.KeyRequired
 	if (key != "" || required) && len(store.CopiesOf(service)) == 0 {
-		writeUnknownService(w, service)
+		h.writeUnknownService(w, service)
 		return
 	}
 	switch {
@@ -108,7 +128,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, event *events.Re
 	case required:
 		writeError(w, http.StatusBadRequest, "key_required", "this endpoint requires an "+headerKey+" header")
 	default:
-		h.serveUnprotected(w, in, service, event)
+		h.serveUnprotected(w, in, service, h.timeout(rule), event)
 	}
 }
 
@@ -138,8 +158,17 @@ func inbound(r *http.Request) (string, *http.Request) {
 	return service, in
 }
 
-func (h *Handler) serveUnprotected(w http.ResponseWriter, r *http.Request, service string, event *events.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), h.opts.Config.RequestTimeout.Std())
+func (h *Handler) timeout(rule *core.Rule) time.Duration {
+	if rule != nil && rule.TimeoutMS > 0 {
+		return time.Duration(rule.TimeoutMS) * time.Millisecond
+	}
+	return h.opts.Config.RequestTimeout.Std()
+}
+
+func (h *Handler) serveUnprotected(
+	w http.ResponseWriter, r *http.Request, service string, timeout time.Duration, event *events.Request,
+) {
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
 	var body *ingressBody
@@ -160,7 +189,7 @@ func (h *Handler) serveUnprotected(w http.ResponseWriter, r *http.Request, servi
 			panic(http.ErrAbortHandler) // nobody is left to read an answer
 		}
 		h.opts.Logger.Warn("request failed", "service", service, "method", r.Method, "copy", event.Copy, "error", err)
-		writeFailure(w, service, err)
+		h.writeFailure(w, service, err)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }() // read errors are handled below
@@ -223,10 +252,10 @@ func writeResponse(w http.ResponseWriter, resp *http.Response) error {
 	})
 }
 
-func writeFailure(w http.ResponseWriter, service string, err error) {
+func (h *Handler) writeFailure(w http.ResponseWriter, service string, err error) {
 	switch {
 	case errors.Is(err, core.ErrUnknownService):
-		writeUnknownService(w, service)
+		h.writeUnknownService(w, service)
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "timeout", "the service did not answer in time")
 	case errors.Is(err, core.ErrNotSent):
@@ -236,7 +265,11 @@ func writeFailure(w http.ResponseWriter, service string, err error) {
 	}
 }
 
-func writeUnknownService(w http.ResponseWriter, service string) {
+func (h *Handler) writeUnknownService(w http.ResponseWriter, service string) {
+	if h.opts.Ready != nil && !h.opts.Ready() {
+		writeError(w, http.StatusServiceUnavailable, "no_quorum", "this node has just started and does not know all services yet")
+		return
+	}
 	writeError(w, http.StatusNotFound, "unknown_service", fmt.Sprintf("service %q is not registered", service))
 }
 

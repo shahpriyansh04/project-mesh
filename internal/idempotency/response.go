@@ -73,8 +73,12 @@ func outbound(r *http.Request, req core.ProtectedRequest, body []byte) *http.Req
 		u.RawPath = raw // ignored by EscapedPath unless it encodes Path
 	}
 	header := r.Header.Clone()
+	if header == nil {
+		header = http.Header{}
+	}
 	dropHopByHop(header)
-	header.Del("Expect") // the body is already here
+	header.Set("Idempotency-Key", req.Key) // a caller inside the mesh passes it in req only
+	header.Del("Expect")                   // the body is already here
 	return &http.Request{
 		Method: r.Method, URL: u, Host: r.Host, Header: header, RemoteAddr: r.RemoteAddr,
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,

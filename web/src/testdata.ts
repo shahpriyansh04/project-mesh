@@ -1,6 +1,6 @@
 /** Builders shared by the tests. */
 
-import type { Copy, MeshEvent, MeshNode, MeshTraffic, Snapshot, Status } from "./api.ts";
+import type { Copy, MeshEvent, MeshNode, MeshTraffic, Snapshot, Status, Step, Task } from "./api.ts";
 
 export function makeNode(change: Partial<MeshNode>): MeshNode {
   return {
@@ -65,6 +65,42 @@ export function makeSnapshot(status: Partial<Status> = {}): Snapshot {
       makeNode({ id: "n3", name: "laptop-c", liveness: "dead" }),
     ],
     services: [],
+    tasks: [],
+    task_counts: {},
+  };
+}
+
+export function makeTask(change: Partial<Task> = {}): Task {
+  return {
+    id: "t1",
+    agent: "trip",
+    state: "running",
+    limits: { max_steps: 50, max_tokens: 0, max_runtime_seconds: 3600 },
+    turn: 1,
+    owner_node: "n1",
+    owner_name: "laptop-a",
+    steps: 2,
+    tokens: 0,
+    runtime_ms: 5000,
+    created_at: "2027-01-01T00:00:00Z",
+    updated_at: "2027-01-01T00:01:00Z",
+    ...change,
+  };
+}
+
+/** A finished call, unless changed. */
+export function makeStep(number: number, change: Partial<Step> = {}): Step {
+  return {
+    number,
+    hash: `hash-${number}`,
+    request: { kind: "call", service: "bookings", method: "POST", path: "/", content_type: "application/json", body: `{"n":${number}}` },
+    state: "done",
+    response: { status_code: 201, header: { "Content-Type": ["application/json"] }, body: `{"ok":${number}}` },
+    tokens: 0,
+    turn: 1,
+    started_at: "2027-01-01T00:00:00Z",
+    finished_at: "2027-01-01T00:00:02Z",
+    ...change,
   };
 }
 

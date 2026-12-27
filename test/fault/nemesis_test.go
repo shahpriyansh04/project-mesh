@@ -101,7 +101,7 @@ var actions = []action{
 
 // nemesis causes faults until ctx ends. The first one depends on the seed
 // alone, so that consecutive seeds cover every kind of fault.
-func (r *run) nemesis(ctx context.Context) {
+func (r *run) nemesis(ctx context.Context, actions []action) {
 	rng := rand.New(rand.NewPCG(r.seed, 1))
 	next := actions[r.seed%uint64(len(actions))]
 	for ctx.Err() == nil {
@@ -114,11 +114,11 @@ func (r *run) nemesis(ctx context.Context) {
 }
 
 // supervise restarts crashed copies after a while, as an init system would.
-func (r *run) supervise(ctx context.Context) {
+func (r *run) supervise(ctx context.Context, services []*harness.Service) {
 	rng := rand.New(rand.NewPCG(r.seed, 2))
 	due := map[*harness.Service]time.Time{}
 	for ctx.Err() == nil {
-		for _, s := range r.services {
+		for _, s := range services {
 			at, waiting := due[s]
 			switch {
 			case s.Running():

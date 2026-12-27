@@ -34,6 +34,8 @@ function makeMesh(connection: "live" | "lost" = "live"): Mesh {
     services: [{ name: "users", copies }],
     feed: { connection, snapshot: null, updatedAt: 0, retryAt: 0, clockSkew: 0, requests: [], events: [] },
     idempotency: { data: null, error: null, reload: () => Promise.resolve() },
+    session: { login_required: false, authenticated: true, decisions_need_login: false, logged_in: false },
+    reloadSession: () => Promise.resolve(),
   };
 }
 

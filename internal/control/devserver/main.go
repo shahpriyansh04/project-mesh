@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -54,16 +55,17 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8081", "listen address")
 	nodes := flag.Int("nodes", 3, "number of nodes")
 	password := flag.String("password", "", "ask for this password, as on a non-loopback address")
+	decisions := flag.String("decision-password", "", "ask for this password before a decision, as on a loopback address")
 	empty := flag.Bool("empty", false, "a new cluster without services, rules or traffic")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, *addr, *nodes, *password, *empty); err != nil {
+	if err := run(ctx, *addr, *nodes, *password, *decisions, *empty); err != nil {
 		log.Print(err)
 	}
 }
 
-func run(ctx context.Context, addr string, nodes int, password string, empty bool) error {
+func run(ctx context.Context, addr string, nodes int, password, decisions string, empty bool) error {
 	mesh, err := controltest.NewMesh(ctx, "a41c09e27b", "laptop-a")
 	if err != nil {
 		return err
@@ -75,15 +77,19 @@ func run(ctx context.Context, addr string, nodes int, password string, empty boo
 		}
 		startLoad(ctx, mesh)
 		go traffic(ctx, mesh)
+		go runTasks(ctx, mesh)
 	}
 	opts := mesh.Options(addr)
 	opts.Log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if password != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+		opts.Listen = "0.0.0.0:0"
+	}
+	if secret := cmp.Or(password, decisions); secret != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.MinCost)
 		if err != nil {
 			return fmt.Errorf("hash password: %w", err)
 		}
-		opts.Listen, opts.PasswordHash = "0.0.0.0:0", string(hash)
+		opts.PasswordHash = string(hash)
 	}
 	server, err := control.New(opts)
 	if err != nil {
@@ -137,7 +143,10 @@ func fill(ctx context.Context, mesh *controltest.Mesh, nodes int) error {
 		mesh.Membership.Set(ids[23%nodes], core.Dead, time.Now().Add(-time.Hour))
 	}
 	mesh.Consensus.Update(func(st *core.RaftStatus) { st.Term, st.LastIndex, st.SnapshotIdx = 4, 18240, 16384 })
-	return fillServices(ctx, mesh, ids)
+	if err := fillServices(ctx, mesh, ids); err != nil {
+		return err
+	}
+	return fillTasks(ctx, mesh, ids)
 }
 
 func fillServices(ctx context.Context, mesh *controltest.Mesh, ids []core.NodeID) error {

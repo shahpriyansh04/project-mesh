@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,16 @@ func init() {
 	register[resolveRecord]()
 	register[setHookPhase]()
 	register[purgeCompleted]()
+	register[createTask]()
+	register[assignTask]()
+	register[beginStep]()
+	register[finishStep]()
+	register[pauseOutcome]()
+	register[resumeTask]()
+	register[endTurn]()
+	register[cancelTask]()
+	register[decideStep]()
+	register[purgeTasks]()
 }
 
 // errorCodes maps the sentinel errors a command may return to stable codes.
@@ -69,6 +80,7 @@ var errorCodes = []struct {
 }{
 	{"invalid", core.ErrInvalid},
 	{"node_unknown", core.ErrNodeUnknown},
+	{"unknown_service", core.ErrUnknownService},
 	{"not_found", core.ErrNotFound},
 	{"conflict", core.ErrConflict},
 }
@@ -100,6 +112,20 @@ func (d *data) applyBytes(raw []byte) (any, error) {
 	return c.apply(d)
 }
 
+// marshal is json.Marshal without the escapes for HTML. JSON that is passed
+// through, such as the input of a task, is made compact but otherwise keeps its
+// bytes. Commands, results and snapshots all use this form, so that replicas
+// compare and measure the same bytes.
+func marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
 func encodeResult(value any, err error) []byte {
 	var res result
 	if err != nil {
@@ -111,13 +137,13 @@ func encodeResult(value any, err error) []byte {
 			}
 		}
 	} else if value != nil {
-		raw, mErr := json.Marshal(value)
+		raw, mErr := marshal(value)
 		if mErr != nil {
 			res.Code, res.Message = "internal", mErr.Error()
 		}
 		res.Value = raw
 	}
-	out, mErr := json.Marshal(res)
+	out, mErr := marshal(res)
 	if mErr != nil { // unreachable: result holds only strings and valid JSON
 		return []byte(`{"code":"internal","message":"encode result"}`)
 	}

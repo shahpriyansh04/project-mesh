@@ -31,6 +31,7 @@ with open(target, "wb") as f:
     f.write(header.ljust(offset, b"\0") + body)
 PY
 chmod +x "$out/mesh"
-cp -R examples/. "$out/"
+cp -R examples/. scripts/agent-demo.sh "$out/"
+rm -rf "$out/tests" "$out/bookings/bookings.jsonl" # for developers, and left by a run
 (cd dist && zip -qr mesh-macos.zip mesh-macos)
 echo "$out.zip"

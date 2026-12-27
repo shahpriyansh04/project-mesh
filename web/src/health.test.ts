@@ -16,6 +16,8 @@ function cluster(change: { status?: Partial<Status>; b?: Partial<MeshNode>; c?: 
       node("n3", "laptop-c", change.c),
     ],
     services: change.services ?? [users],
+    tasks: [],
+    task_counts: {},
   };
 }
 

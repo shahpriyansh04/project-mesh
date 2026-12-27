@@ -89,6 +89,7 @@ type beginRecord struct {
 	AttemptID    string         `json:"attempt_id"`
 	OwnerNode    core.NodeID    `json:"owner_node"`
 	OwnerSession string         `json:"owner_session"`
+	TimeoutMS    int64          `json:"timeout_ms,omitempty"`
 	Now          time.Time      `json:"now"`
 }
 
@@ -115,7 +116,7 @@ func (c beginRecord) apply(d *data) (any, error) {
 	r := core.Record{
 		Key: c.Key, State: core.RecordInProgress, Fingerprint: c.Fingerprint,
 		AttemptID: c.AttemptID, OwnerNode: c.OwnerNode, OwnerSession: c.OwnerSession,
-		CreatedAt: c.Now, UpdatedAt: c.Now,
+		TimeoutMS: c.TimeoutMS, CreatedAt: c.Now, UpdatedAt: c.Now,
 	}
 	d.putRecord(r)
 	return BeginResult{BeginAcquired, r}, nil
@@ -177,8 +178,10 @@ type abortRecord struct {
 
 func (abortRecord) op() string { return "abort_record" }
 
-// apply forgets the record. A retry can be forgotten as well: it was allowed
-// only because the earlier attempt can no longer complete.
+// apply forgets the record. A retry can be forgotten as well: whatever allowed
+// it allows the next request to run too. The earlier attempt may still be
+// running if the endpoint is repeatable. What it reports later changes nothing,
+// because attempt finds no record or that of another attempt.
 func (c abortRecord) apply(d *data) (any, error) {
 	r, ok := d.records[c.Key]
 	if !ok {
@@ -256,19 +259,24 @@ type purgeCompleted struct {
 
 func (purgeCompleted) op() string { return "purge_completed" }
 
-// apply returns the number of purged records. Open records are kept: dropping
-// one could let a request run twice.
+// apply returns the number of purged records. Open records and those of steps
+// are kept: dropping one could let a request run twice.
 func (c purgeCompleted) apply(d *data) (any, error) {
 	n := 0
 	for key, r := range d.records {
-		if r.State == core.RecordCompleted && r.UpdatedAt.Before(c.Before) {
+		if r.State == core.RecordCompleted && r.UpdatedAt.Before(c.Before) && !d.ofTask(key) {
 			delete(d.records, key)
 			n++
 		}
 	}
-	if n == 0 {
-		return n, nil
+	if n > 0 {
+		d.forgetBodies()
 	}
+	return n, nil
+}
+
+// forgetBodies drops the bodies of records that are gone.
+func (d *data) forgetBodies() {
 	d.bodies = slices.DeleteFunc(d.bodies, func(r *core.Record) bool {
 		if d.records[r.Key] == r {
 			return false
@@ -276,5 +284,4 @@ func (c purgeCompleted) apply(d *data) (any, error) {
 		d.bodyBytes -= len(r.Response.Body)
 		return true
 	})
-	return n, nil
 }

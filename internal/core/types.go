@@ -43,6 +43,8 @@ type ServiceCopy struct {
 	Address    string `json:"address"`
 	Port       int    `json:"port"`
 	HealthPath string `json:"health_path"`
+	// Agent is set when the copy runs agent tasks.
+	Agent AgentSpec `json:"agent,omitzero"`
 }
 
 // HostPort returns the dialable address of the copy as seen from its own node.
@@ -57,6 +59,15 @@ type KeyPolicy string
 const (
 	KeyOptional KeyPolicy = "optional"
 	KeyRequired KeyPolicy = "required"
+)
+
+// ApprovalPolicy says whether a person must allow a step of an agent task.
+type ApprovalPolicy string
+
+// Approval policies. The policy does not apply to other clients.
+const (
+	ApprovalNone     ApprovalPolicy = ""
+	ApprovalRequired ApprovalPolicy = "required"
 )
 
 // Hook is an HTTP call the mesh makes when an outcome is unknown. Target is
@@ -75,6 +86,12 @@ type Rule struct {
 	IdempotencyKey KeyPolicy `json:"idempotency_key"`
 	Check          *Hook     `json:"check,omitempty"`
 	Notify         *Hook     `json:"notify,omitempty"`
+	// TimeoutMS replaces the proxy's request timeout; 0 keeps it.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
+	// Repeatable promises that running a request twice does no harm. A request
+	// with an unknown outcome may then run again without a hook.
+	Repeatable bool           `json:"repeatable,omitempty"`
+	Approval   ApprovalPolicy `json:"approval,omitempty"`
 }
 
 // RecordKey identifies an idempotency record.
@@ -124,9 +141,11 @@ type Record struct {
 	AttemptID string `json:"attempt_id"`
 	// OwnerNode and OwnerSession name the process running the attempt. A
 	// session changes on every start, so a restarted owner is detectable.
-	OwnerNode    NodeID         `json:"owner_node"`
-	OwnerSession string         `json:"owner_session"`
-	Response     *SavedResponse `json:"response,omitempty"`
+	OwnerNode    NodeID `json:"owner_node"`
+	OwnerSession string `json:"owner_session"`
+	// TimeoutMS is the time limit of the attempt.
+	TimeoutMS int64          `json:"timeout_ms,omitempty"`
+	Response  *SavedResponse `json:"response,omitempty"`
 	// RetryAllowed is set on an unknown record after a "not done" verdict. The
 	// next request with this key and fingerprint becomes a new attempt.
 	RetryAllowed bool      `json:"retry_allowed,omitempty"`

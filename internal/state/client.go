@@ -28,11 +28,11 @@ func NewClient(p Proposer, now func() time.Time) *Client {
 }
 
 func (c *Client) do(ctx context.Context, cmd command, out any) error {
-	args, err := json.Marshal(cmd)
+	args, err := marshal(cmd)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", cmd.op(), err)
 	}
-	raw, err := json.Marshal(envelope{Op: cmd.op(), Args: args})
+	raw, err := marshal(envelope{Op: cmd.op(), Args: args})
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", cmd.op(), err)
 	}
@@ -140,12 +140,13 @@ type BeginParams struct {
 	AttemptID    string // unique per attempt, never reused
 	OwnerNode    core.NodeID
 	OwnerSession string
+	TimeoutMS    int64 // time limit of the attempt
 }
 
 // Begin claims the key. Only BeginAcquired permits executing the request.
 func (c *Client) Begin(ctx context.Context, p BeginParams) (BeginResult, error) {
 	var res BeginResult
-	err := c.do(ctx, beginRecord{p.Key, p.Fingerprint, p.AttemptID, p.OwnerNode, p.OwnerSession, c.now()}, &res)
+	err := c.do(ctx, beginRecord{p.Key, p.Fingerprint, p.AttemptID, p.OwnerNode, p.OwnerSession, p.TimeoutMS, c.now()}, &res)
 	return res, err
 }
 

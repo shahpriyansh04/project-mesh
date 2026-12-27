@@ -1,0 +1,37 @@
+{
+  "started_at": "2026-12-26T21:16:54.08968598Z",
+  "wall_seconds": 1282.808892999,
+  "load_seconds_per_run": 12,
+  "runs": 100,
+  "passed": 100,
+  "first_seed": 20000,
+  "failed_seeds": null,
+  "tasks": 800,
+  "finished_steps": 5426,
+  "executions": 4809,
+  "duplicate_executions": 0,
+  "allowed_repeats": 101,
+  "takeovers": 1252,
+  "states": {
+    "cancelled": 66,
+    "completed": 675,
+    "waiting_outcome": 59
+  },
+  "faults": {
+    "crash agent": 37,
+    "crash service": 38,
+    "cut off agent": 40,
+    "hang responses": 51,
+    "kill leader": 56,
+    "kill machine of agent": 47,
+    "kill node": 50,
+    "kill node of agent": 49,
+    "lose majority": 43,
+    "lose responses": 46,
+    "lossy links": 34,
+    "partition leader": 47,
+    "partition node": 38,
+    "slow links": 37,
+    "slow service": 35
+  }
+}

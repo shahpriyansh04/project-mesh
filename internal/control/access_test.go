@@ -68,7 +68,8 @@ func TestLogin(t *testing.T) {
 		{"DELETE", "/api/v1/rules"}, {"GET", "/api/v1/config"}, {"GET", "/api/v1/requests"}, {"GET", "/api/v1/events"},
 		{"GET", "/api/v1/idempotency"}, {"POST", "/api/v1/idempotency/resolve"}, {"POST", "/api/v1/endpoint-checks"},
 		{"GET", "/api/v1/faults"}, {"PUT", "/api/v1/faults"}, {"DELETE", "/api/v1/faults"}, {"GET", "/api/v1/stream"},
-		{"POST", "/api/v1/logout"},
+		{"POST", "/api/v1/logout"}, {"GET", "/api/v1/tasks"}, {"POST", "/api/v1/tasks"}, {"GET", "/api/v1/tasks/t1"},
+		{"POST", "/api/v1/tasks/t1/cancel"}, {"POST", "/api/v1/tasks/t1/steps/1/decide"},
 	} {
 		if code := f.want(http.StatusUnauthorized, call[0], call[1], nil).code(t); code != "login_required" {
 			t.Errorf("%v: code = %s", call, code)

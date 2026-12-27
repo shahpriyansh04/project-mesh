@@ -9,6 +9,9 @@ export type EventType = "request" | "gossip" | "raft" | "health" | "idempotency"
 export interface Session {
   login_required: boolean;
   authenticated: boolean;
+  /** Only decisions on agent tasks need a login: a loopback address with a password. */
+  decisions_need_login: boolean;
+  logged_in: boolean;
 }
 
 export interface Status {
@@ -54,6 +57,84 @@ export interface Copy {
   health_path: string;
   healthy: boolean;
   routable: boolean;
+  /** Present if the copy runs agent tasks. */
+  agent?: Agent;
+}
+
+export interface TaskLimits {
+  max_steps: number;
+  /** 0 means no limit. */
+  max_tokens: number;
+  max_runtime_seconds: number;
+}
+
+export interface Agent extends TaskLimits {
+  enabled: boolean;
+}
+
+export type TaskState = "queued" | "running" | "waiting_approval" | "waiting_outcome" | "completed" | "failed" | "cancelled";
+
+/** A task without its input and result, as in lists and the live feed. */
+export interface Task {
+  id: string;
+  agent: string;
+  state: TaskState;
+  reason?: string;
+  limits: TaskLimits;
+  /** Grows with every owner. The owner fields name the latest one. */
+  turn: number;
+  owner_node?: string;
+  owner_name?: string;
+  steps: number;
+  tokens: number;
+  runtime_ms: number;
+  running_since?: string;
+  waiting_since?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Bytes that are not UTF-8 are in body_base64. */
+export interface Body {
+  body?: string;
+  body_base64?: string;
+}
+
+export interface StepRequest extends Body {
+  kind: "call" | "value";
+  service?: string;
+  method?: string;
+  path?: string;
+  content_type?: string;
+  name?: string;
+}
+
+export interface Step {
+  number: number;
+  hash: string;
+  request: StepRequest;
+  state: "waiting_approval" | "started" | "done" | "refused";
+  response?: Body & { status_code: number; header?: Record<string, string[]>; body_omitted?: boolean };
+  value?: unknown;
+  tokens: number;
+  turn: number;
+  started_at: string;
+  finished_at?: string;
+}
+
+export interface TaskDetails {
+  task: Task & { input: unknown; result?: unknown };
+  steps: Step[];
+}
+
+export type TaskCounts = Partial<Record<TaskState, number>>;
+
+export interface NewTask {
+  agent: string;
+  /** JSON text. */
+  input: string;
+  key: string;
+  limits: Partial<TaskLimits>;
 }
 
 export interface Service {
@@ -67,6 +148,7 @@ export interface NewCopy {
   address: string;
   port: number;
   health_path: string;
+  agent?: { enabled: true };
 }
 
 export interface Hook {
@@ -80,6 +162,9 @@ export interface Rule {
   idempotency_key: KeyPolicy;
   check?: Hook;
   notify?: Hook;
+  timeout_ms?: number;
+  repeatable?: boolean;
+  approval?: "required";
 }
 
 export interface RequestInfo {
@@ -188,6 +273,9 @@ export interface Snapshot {
   status: Status;
   nodes: MeshNode[];
   services: Service[];
+  /** The newest tasks, those that wait for a person first. */
+  tasks: Task[];
+  task_counts: TaskCounts;
 }
 
 export type FeedMessage = ({ type: "snapshot" } & Snapshot) | { type: "event"; event: MeshEvent };
@@ -264,9 +352,20 @@ async function run(method: string, path: string, json?: string): Promise<void> {
  * text would change it, for example large numbers.
  */
 export function encodeWithBody(fields: object, body: string): string {
-  const json = JSON.stringify(fields);
-  return body.trim() ? `${json.slice(0, -1)},"body":${body}}` : json;
+  return body.trim() ? encodeWith(fields, "body", body) : JSON.stringify(fields);
 }
+
+function encodeWith(fields: object, name: string, value: string): string {
+  return `${JSON.stringify(fields).slice(0, -1)},"${name}":${value}}`;
+}
+
+type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
+const parseWith = JSON.parse as (text: string, reviver: Reviver) => unknown;
+const { rawJSON } = JSON as { rawJSON?: (text: string) => unknown };
+
+/** Keeps numbers that JavaScript would round, so that they are shown as they were sent. */
+const keepNumbers: Reviver = (_key, value, context) =>
+  typeof value === "number" && rawJSON && context?.source && context.source !== String(value) ? rawJSON(context.source) : value;
 
 function encodeResolution(resolution: Resolution): string {
   if (resolution.outcome === "not_done") return JSON.stringify(resolution);
@@ -302,6 +401,13 @@ export const api = {
         .map(({ body, ...step }) => encodeWithBody(step, body))
         .join(",")}]}`,
     ),
+  tasks: (limit: number) => get<{ tasks: Task[]; counts: TaskCounts }>(`/tasks?limit=${limit}`),
+  task: async (id: string) => parseWith(await (await send("GET", `/tasks/${query(id)}`)).text(), keepNumbers) as TaskDetails,
+  startTask: ({ input, ...rest }: NewTask) => post<Task>("/tasks", encodeWith(rest, "input", input)),
+  cancelTask: (id: string) => run("POST", `/tasks/${query(id)}/cancel`),
+  /** hash names the exact request that was shown. */
+  decide: (id: string, step: number, hash: string, approve: boolean) =>
+    run("POST", `/tasks/${query(id)}/steps/${step}/decide`, JSON.stringify({ hash, approve })),
   faults: async () => (await get<{ rules: Record<string, FaultRule> }>("/faults")).rules,
   putFault: (peer: string, rule: FaultRule) => run("PUT", "/faults", JSON.stringify({ peer, rule })),
   clearFaults: () => run("DELETE", "/faults"),

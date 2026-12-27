@@ -37,6 +37,13 @@ type Cluster interface {
 	RemoveNode(ctx context.Context, id core.NodeID) error
 }
 
+// Tasks is the task service of the node.
+type Tasks interface {
+	core.TaskService
+	// StartNew is Start that also reports whether the task is new.
+	StartNew(ctx context.Context, req core.StartTask) (task core.Task, created bool, err error)
+}
+
 // Resolver settles unknown idempotency records on behalf of an operator.
 type Resolver interface {
 	// Resolve wraps core.ErrConflict or core.ErrNotFound if attemptID is no
@@ -85,12 +92,15 @@ type ConfigSource interface {
 // Options holds everything a Server depends on. All fields are required unless
 // stated otherwise.
 type Options struct {
-	NodeID       core.NodeID
-	NodeName     string
-	Version      string
-	Listen       string // listen.control; decides whether a login is needed
-	Advertise    string // node.advertise; accepted as a Host
-	PasswordHash string // bcrypt; required unless Listen is a loopback address
+	NodeID    core.NodeID
+	NodeName  string
+	Version   string
+	Listen    string // listen.control; decides whether a login is needed
+	Advertise string // node.advertise; accepted as a Host
+	// PasswordHash is a bcrypt hash. It is required unless Listen is a loopback
+	// address. There it is asked for only by decisions on agent tasks and by
+	// rule changes that weaken an approval.
+	PasswordHash string
 	TargetVoters int
 
 	Consensus     core.Consensus
@@ -102,6 +112,7 @@ type Options struct {
 	Resolver      Resolver
 	CheckEndpoint EndpointCheckFunc
 	Traffic       Traffic
+	Tasks         Tasks
 	Config        ConfigSource
 	// Faults is nil unless faults.enabled is set.
 	Faults *fault.Switch
@@ -138,8 +149,11 @@ func New(opts Options) (*Server, error) {
 		opts.Now = time.Now
 	}
 	loopback := config.Config{Listen: config.Listen{Control: opts.Listen}}.ControlIsLoopback()
-	if !loopback {
+	if !loopback || opts.PasswordHash != "" {
 		if _, err := bcrypt.Cost([]byte(opts.PasswordHash)); err != nil {
+			if loopback {
+				return nil, fmt.Errorf("control: the password hash is not a valid bcrypt hash: %w", err)
+			}
 			return nil, fmt.Errorf("control: a valid bcrypt password hash is required to listen on %s: %w", opts.Listen, err)
 		}
 	}
@@ -169,7 +183,8 @@ func (o Options) validate() error {
 		"NodeID": o.NodeID == "", "Listen": o.Listen == "", "Consensus": o.Consensus == nil,
 		"Membership": o.Membership == nil, "Store": o.Store == nil, "Client": o.Client == nil,
 		"Events": o.Events == nil, "Cluster": o.Cluster == nil, "Resolver": o.Resolver == nil,
-		"CheckEndpoint": o.CheckEndpoint == nil, "Traffic": o.Traffic == nil, "Config": o.Config == nil, "Log": o.Log == nil,
+		"CheckEndpoint": o.CheckEndpoint == nil, "Traffic": o.Traffic == nil, "Tasks": o.Tasks == nil,
+		"Config": o.Config == nil, "Log": o.Log == nil,
 	} {
 		if absent {
 			missing = append(missing, name)
@@ -217,12 +232,16 @@ func (s *Server) routes(static http.Handler) http.Handler {
 			http.MethodGet: s.private(s.getRules), http.MethodPut: s.private(s.putRule),
 			http.MethodDelete: s.private(s.deleteRule),
 		},
-		"/api/v1/config":              {http.MethodGet: s.private(s.getConfig)},
-		"/api/v1/requests":            {http.MethodGet: s.private(s.getRequests)},
-		"/api/v1/events":              {http.MethodGet: s.private(s.getEvents)},
-		"/api/v1/idempotency":         {http.MethodGet: s.private(s.getIdempotency)},
-		"/api/v1/idempotency/resolve": {http.MethodPost: s.private(s.resolveRecord)},
-		"/api/v1/endpoint-checks":     {http.MethodPost: s.private(s.checkEndpoint)},
+		"/api/v1/config":                      {http.MethodGet: s.private(s.getConfig)},
+		"/api/v1/requests":                    {http.MethodGet: s.private(s.getRequests)},
+		"/api/v1/events":                      {http.MethodGet: s.private(s.getEvents)},
+		"/api/v1/idempotency":                 {http.MethodGet: s.private(s.getIdempotency)},
+		"/api/v1/idempotency/resolve":         {http.MethodPost: s.private(s.resolveRecord)},
+		"/api/v1/tasks":                       {http.MethodGet: s.private(s.getTasks), http.MethodPost: s.private(s.startTask)},
+		"/api/v1/tasks/{id}":                  {http.MethodGet: s.private(s.getTask)},
+		"/api/v1/tasks/{id}/cancel":           {http.MethodPost: s.private(s.cancelTask)},
+		"/api/v1/tasks/{id}/steps/{n}/decide": {http.MethodPost: s.decision(s.decideStep)},
+		"/api/v1/endpoint-checks":             {http.MethodPost: s.private(s.checkEndpoint)},
 		"/api/v1/faults": {
 			http.MethodGet: s.private(s.getFaults), http.MethodPut: s.private(s.putFault),
 			http.MethodDelete: s.private(s.clearFaults),
