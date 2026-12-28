@@ -201,6 +201,24 @@ Measured with three nodes on one 4-core Linux machine, with no real network betw
 | Added p99 latency, protected | report it | 3.8 ms (median of 3 rounds) |
 | Added p99 latency per agent step | report it | 3.3 ms over a protected request |
 
+### Two hundred nodes
+
+The largest cluster that took the full stress test had 200 nodes. In the middle of the load, 20 of them were killed at once, the leader and 19 that do not vote, and started again later:
+
+| | Result |
+|---|---|
+| Reads answered while the nodes were down and came back | 3,367 of 3,367 |
+| New leader | after 4.0 s |
+| Jobs that must run once, each requested three times | 1,274, none lost and none run twice |
+| Agents that finished | 100 of 100 |
+| Nodes that rejoined by themselves | 20 of 20 |
+
+All 200 nodes shared one 4-core Linux machine with 16 GB of memory, with slower Raft, gossip and health timings than the defaults, which are made for a few laptops.
+
+### Cutting off a machine
+
+On two hosts with separate network stacks, the [stress test](examples/README.md) cut the connection of one while everything ran. None of 2,416 jobs was lost or ran twice, all 18 agents finished, all 1,884 reads were answered, and the machine that was alone refused protected jobs instead of risking a duplicate. You can run the same test on two machines of your own.
+
 Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
 
 ## What I learnt
