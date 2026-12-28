@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -44,7 +45,12 @@ const (
 	configPoll       = 2 * time.Second
 	removalPoll      = 2 * time.Second
 	registerRetry    = 500 * time.Millisecond
-	clusterTimeout   = 5 * time.Second
+	// Without a leader every node asks others at the same time. If each asked
+	// all of them, a large cluster would be too busy to elect one. Every round
+	// picks others at random, so none is left out for long.
+	removalPeers   = 3
+	announcePeers  = 8
+	clusterTimeout = 5 * time.Second
 )
 
 // Node is one running mesh node. Create it with New and run it once.
@@ -222,6 +228,12 @@ func (n *Node) peers() []identity.Peer {
 	return slices.DeleteFunc(out, func(p identity.Peer) bool { return p.ID == n.self.ID || p.PeerAddr == "" })
 }
 
+// somePeers returns up to limit of the peers, chosen at random.
+func somePeers(peers []identity.Peer, limit int) []identity.Peer {
+	mathrand.Shuffle(len(peers), func(i, j int) { peers[i], peers[j] = peers[j], peers[i] }) //nolint:gosec // which peers are asked is no secret
+	return peers[:min(limit, len(peers))]
+}
+
 // gossipSeeds lists the gossip addresses of the other nodes. Until the local
 // state is complete it also uses the nodes named when this one joined.
 func gossipSeeds(store *state.Store, self core.NodeID, joined []identity.Peer) func() []string {
@@ -369,7 +381,7 @@ func (n *Node) registerOnce(ctx context.Context) error {
 	// never learn who leads. It therefore tells any member first. Failing is
 	// fine if the address is still the old one.
 	var announceErr error
-	if peers := n.peers(); len(peers) > 0 {
+	if peers := somePeers(n.peers(), announcePeers); len(peers) > 0 {
 		announceErr = n.cluster.Announce(ctx, n.self, peers)
 		if rpc.RefusedAsRemoved(announceErr) {
 			return announceErr
@@ -412,7 +424,7 @@ func (n *Node) watchRemoval(ctx context.Context) error {
 func (n *Node) refusedByPeers(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	for _, peer := range n.peers() {
+	for _, peer := range somePeers(n.peers(), removalPeers) {
 		conn, err := n.pool.Conn(peer.ID)
 		if err != nil {
 			continue
