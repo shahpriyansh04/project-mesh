@@ -28,6 +28,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/membership"
 	"github.com/shahpriyansh04/project-mesh/internal/proxy"
 	"github.com/shahpriyansh04/project-mesh/internal/raft"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/rpc"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
 	"github.com/shahpriyansh04/project-mesh/internal/tasks"
@@ -162,6 +163,7 @@ func New(path string, cfg config.Config, version string, log *slog.Logger) (_ *N
 	n.cluster.Register(n.server)
 	meshv1.RegisterForwardServiceServer(n.server, proxy.NewForwardServer(n.dispatcher))
 	meshv1.RegisterTrafficServiceServer(n.server, traffic.NewServer(n.traffic))
+	meshv1.RegisterRequestLogServiceServer(n.server, requestlog.NewServer(bus))
 	return n, n.newControl(path, version, bus, faults)
 }
 
@@ -180,6 +182,9 @@ func (n *Node) newControl(path, version string, bus *events.Bus, faults *fault.S
 		Traffic: traffic.NewCollector(traffic.CollectorOptions{
 			NodeID: n.self.ID, Recorder: n.traffic, Registry: n.store, Membership: n.gossip, Peers: n.pool,
 			Logger: n.log, Now: time.Now,
+		}),
+		RequestLog: requestlog.NewCollector(requestlog.CollectorOptions{
+			NodeID: n.self.ID, Events: bus, Registry: n.store, Membership: n.gossip, Peers: n.pool, Logger: n.log,
 		}),
 		Config: configFile{path}, Faults: faults, Log: n.log,
 	})

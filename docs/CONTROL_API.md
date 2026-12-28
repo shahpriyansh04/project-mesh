@@ -21,7 +21,8 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 | `PUT /api/v1/rules` `Rule` | Adds or replaces a rule. `200` with the rule. Can need a login, see below |
 | `DELETE /api/v1/rules?id=POST%20/payments` | Removes a rule. `204`, also if it is already gone. Can need a login, see below |
 | `GET /api/v1/config` | This node's YAML file as `text/yaml`, with secrets masked |
-| `GET /api/v1/requests?limit=100` | `{"events":[Event]}`, recent requests seen by this node, newest first |
+| `GET /api/v1/requests?limit=100` | `{"events":[Event]}`, recent requests that entered through this node, newest first |
+| `GET /api/v1/mesh-requests?limit=100` | Recent requests of the whole mesh, see below. `limit` is per node, at most 1000 |
 | `GET /api/v1/traffic?window=60` | Exact request counts of the whole mesh, see below. `window` is 10 or 60 seconds; 60 without it |
 | `GET /api/v1/events?type=raft&limit=100` | `{"events":[Event]}`, newest first. Without `type`, all types except `request`. `limit` is at most 1000 |
 | `GET /api/v1/idempotency` | `{"counts":{"in_progress":0,"completed":0,"unknown":0},"open":[OpenRecord]}` |
@@ -88,6 +89,18 @@ Served on `listen.control` together with the dashboard. JSON everywhere, times i
 - `copies` lists every registered copy, also those without requests. It counts requests **sent to** the copy by any node, so a retry counts for both copies, and hooks and endpoint checks count too. `failed` includes connections that failed, but not a protected request that ran out of time to start while still connecting: it is not counted at all. `share` is the part of all requests sent to that service, from 0 to 1, or null if there were none. It says nothing about CPU load. Requests to a copy that is no longer registered are left out, also from the share.
 - `links` sums the same requests by sending node and by the node of the copy, including `from` = `to`. Pairs without requests are left out.
 - `per_second` divides by the seconds each node covers. `p50_ms` and `p95_ms` are estimates from buckets, with an error of at most about 10 %, and null without requests. For a copy they are the time until the response starts, for `ingress` until it ends.
+
+`GET /api/v1/mesh-requests`
+
+```json
+{"nodes":[{"node_id":"…","reported":true}],
+ "events":[{"node_id":"…","seq":12,"time":"…","type":"request","message":"","request":{…}}]}
+```
+
+- Each node keeps its last 200 requests in memory, sampled under load. The node asks the others when this endpoint is called, so every node gives the same answer.
+- `node_id` of an event is the node the request entered through. `seq` counts per node and starts over with its process.
+- `nodes` lists every registered node. The requests of one with `reported` false are missing: it is down, did not answer within a second or runs a version without this feature. The requests of a node are gone once it stops or is removed.
+- Events are newest first by the clocks of the nodes they come from. The limit is per node, so that no node hides another.
 
 `Rule` is `core.Rule`: `{"method","path","idempotency_key","check":{"method","target"},"notify":{…},"timeout_ms","repeatable","approval"}`; all after `idempotency_key` are optional.
 

@@ -11,18 +11,21 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/shahpriyansh04/project-mesh/internal/core"
+	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/gen/meshv1"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
-// Traffic holds what every node has counted. It implements core.PeerConns, but
-// a peer answers nothing except the question for its counts.
+// Traffic holds what every node has counted and logged. It implements
+// core.PeerConns, but a peer answers only the questions for those.
 type Traffic struct {
 	// Now is the clock of all recorders. Set it before anything is counted.
 	Now func() time.Time
 
 	mu        sync.Mutex
 	recorders map[core.NodeID]*traffic.Recorder
+	logs      map[core.NodeID]*events.Bus
 }
 
 // Recorder returns the recorder of a node. A node without one cannot be reached.
@@ -37,26 +40,53 @@ func (t *Traffic) Recorder(id core.NodeID) *traffic.Recorder {
 	return r
 }
 
+// Log returns the feed of another node, which holds its requests.
+func (t *Traffic) Log(id core.NodeID) *events.Bus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.logLocked(id)
+}
+
+func (t *Traffic) logLocked(id core.NodeID) *events.Bus {
+	b, ok := t.logs[id]
+	if !ok {
+		b = events.NewBus(events.DefaultOptions())
+		t.logs[id] = b
+	}
+	return b
+}
+
 // Conn implements core.PeerConns.
 func (t *Traffic) Conn(id core.NodeID) (grpc.ClientConnInterface, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if r, ok := t.recorders[id]; ok {
-		return trafficConn{traffic.NewServer(r)}, nil
+		return trafficConn{traffic.NewServer(r), requestlog.NewServer(t.logLocked(id))}, nil
 	}
 	return nil, fmt.Errorf("connect to %s: %w", id, core.ErrNodeUnknown)
 }
 
-type trafficConn struct{ server *traffic.Server }
+type trafficConn struct {
+	traffic  *traffic.Server
+	requests *requestlog.Server
+}
 
 // Invoke implements grpc.ClientConnInterface.
 func (c trafficConn) Invoke(ctx context.Context, method string, args, reply any, _ ...grpc.CallOption) error {
-	req, ok := args.(*meshv1.ReportRequest)
-	out, isMessage := reply.(proto.Message)
-	if !ok || !isMessage {
+	out, ok := reply.(proto.Message)
+	if !ok {
+		return fmt.Errorf("%s has no message for the reply", method)
+	}
+	var resp proto.Message
+	var err error
+	switch req := args.(type) {
+	case *meshv1.ReportRequest:
+		resp, err = c.traffic.Report(ctx, req)
+	case *meshv1.ListRequestsRequest:
+		resp, err = c.requests.ListRequests(ctx, req)
+	default:
 		return fmt.Errorf("%s is not faked", method)
 	}
-	resp, err := c.server.Report(ctx, req)
 	if err != nil {
 		return err
 	}

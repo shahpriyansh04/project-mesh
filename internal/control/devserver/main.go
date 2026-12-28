@@ -205,6 +205,9 @@ func traffic(ctx context.Context, mesh *controltest.Mesh) {
 			return
 		case <-ticker.C:
 			mesh.Events.PublishRequest(request(mesh, copies))
+			if nodes := mesh.Store.Nodes(); len(nodes) > 1 {
+				mesh.Traffic.Log(nodes[rand.IntN(len(nodes))].ID).PublishRequest(request(mesh, copies)) //nolint:gosec // made-up data
+			}
 			mesh.Consensus.Update(func(st *core.RaftStatus) {
 				st.LastIndex++
 				st.CommitIndex, st.AppliedIndex = st.LastIndex, st.LastIndex

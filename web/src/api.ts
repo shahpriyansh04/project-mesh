@@ -188,6 +188,16 @@ export interface MeshEvent {
   request?: RequestInfo;
 }
 
+/** seq counts per node, so only together with node_id does it name a request. */
+export type LoggedRequest = MeshEvent & { node_id: string; request: RequestInfo };
+
+export interface RequestLog {
+  /** The requests of a node that did not report are missing. */
+  nodes: { node_id: string; reported: boolean }[];
+  /** Newest first. */
+  events: LoggedRequest[];
+}
+
 export interface JoinToken {
   token: string;
   expires_at: string;
@@ -390,6 +400,9 @@ export const api = {
   removeRule: (id: string) => run("DELETE", `/rules?id=${query(id)}`),
   config: async () => (await send("GET", "/config")).text(),
   traffic: (window: TrafficWindow) => get<MeshTraffic>(`/traffic?window=${window}`),
+  /** Requests that entered through any node; limit is per node. */
+  meshRequests: (limit: number) => get<RequestLog>(`/mesh-requests?limit=${limit}`),
+  /** Requests that entered through this node. */
   requests: async (limit: number) => (await get<{ events: MeshEvent[] }>(`/requests?limit=${limit}`)).events,
   events: async (limit: number) => (await get<{ events: MeshEvent[] }>(`/events?limit=${limit}`)).events,
   idempotency: () => get<Idempotency>("/idempotency"),

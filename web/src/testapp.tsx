@@ -26,6 +26,7 @@ export function stubNode(): void {
     node.answers = {
       "GET /session": [200, { login_required: false, authenticated: true, decisions_need_login: false, logged_in: false }],
       "GET /requests": [200, { events: [] }],
+      "GET /mesh-requests": [200, { nodes: [], events: [] }],
       "GET /events": [200, { events: [] }],
       "GET /idempotency": [200, { counts: { unknown: 0, in_progress: 0, completed: 0 }, open: [] }],
     };
