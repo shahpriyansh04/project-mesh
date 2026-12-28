@@ -187,7 +187,7 @@ Measured with three nodes on one 4-core Linux machine, with no real network betw
 
 ### Two hundred nodes
 
-The largest cluster that took the full stress test had 200 nodes. In the middle of the load, 20 of them were killed at once, the leader included, and started again later:
+The largest cluster that took the full stress test had 200 nodes. In the middle of the load, 20 of them were killed at once, the leader and 19 that do not vote, and started again later:
 
 | | Result |
 |---|---|
