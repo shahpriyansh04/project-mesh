@@ -104,6 +104,8 @@ jobs:
           mkdir -p unpacked
           cp -R examples/. bin/mesh unpacked/
           scripts/check-examples.sh unpacked
+      - name: The stress test works
+        run: scripts/check-stress.sh unpacked
       - name: The takeover demo works
         run: scripts/agent-demo.sh
 
@@ -124,6 +126,8 @@ jobs:
           unzip -q dist/mesh-macos.zip -d unpacked
           lipo -info unpacked/mesh-macos/mesh
           scripts/check-examples.sh unpacked/mesh-macos
+      - name: The stress test works
+        run: scripts/check-stress.sh unpacked/mesh-macos
       - name: The takeover demo works with the bash of macOS
         run: /bin/bash unpacked/mesh-macos/agent-demo.sh
       - uses: actions/upload-artifact@v4

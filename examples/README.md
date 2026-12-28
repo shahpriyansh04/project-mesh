@@ -186,6 +186,22 @@ By hand, with three nodes on one Mac, go on from the steps above. Your first nod
 
 To bring the node back, run `./mesh run --config node2.yaml`. To end the demo for good, remove both nodes in the dashboard while they run, stop them, and delete `node2.yaml`, `node3.yaml`, `data2` and `data3`.
 
+## Stress test two machines
+
+`stress.mjs` is one file that starts its own services, sends load, has you turn off the Wi-Fi of one machine, and checks that nothing was lost or done twice. Both machines must be in the same mesh, with a running node. On the other machine:
+
+```sh
+node stress.mjs
+```
+
+On the machine that leads the test, in the folder that holds `mesh`:
+
+```sh
+node stress.mjs start
+```
+
+With only two nodes it starts a third one on the leading machine, so that the other one can fail. Ctrl-C on both machines removes everything it added. The result is saved as `stress-report.txt`.
+
 ## Use a real model
 
 `trip` and `assistant` work with every server that has the OpenAI-compatible `POST /v1/chat/completions` and supports tools. This has not been tested with a real model yet. With [Ollama](https://ollama.com), for example:
