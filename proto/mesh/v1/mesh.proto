@@ -277,3 +277,38 @@ message CopyTraffic {
   string copy_id = 1;
   TrafficSeries series = 2;
 }
+
+// RequestLogService lets a node read the recent requests of another node. It is
+// asked only while somebody looks at them. Implemented by internal/requestlog.
+service RequestLogService {
+  // ListRequests returns requests that entered the mesh through the callee.
+  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse);
+}
+
+message ListRequestsRequest {
+  // The most requests to return, at least 1.
+  int32 limit = 1;
+}
+
+message ListRequestsResponse {
+  // Newest first.
+  repeated LoggedRequest requests = 1;
+}
+
+// LoggedRequest never carries a query, bodies, header values or keys.
+message LoggedRequest {
+  // Numbers the events of one process of the callee.
+  uint64 seq = 1;
+  // By the clock of the callee.
+  int64 time_unix_nano = 2;
+  string method = 3;
+  string service = 4;
+  string path = 5;
+  int32 status = 6;
+  double duration_ms = 7;
+  string copy_id = 8;
+  bool retried = 9;
+  bool protected = 10;
+  bool replayed = 11;
+  string state = 12;
+}

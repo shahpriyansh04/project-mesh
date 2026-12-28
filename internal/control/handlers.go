@@ -219,6 +219,14 @@ func (s *Server) getRequests(w http.ResponseWriter, r *http.Request) error {
 	return s.writeEvents(w, r, events.TypeRequest)
 }
 
+func (s *Server) getMeshRequests(w http.ResponseWriter, r *http.Request) error {
+	limit, err := listLimit(r)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, s.opts.RequestLog.Collect(r.Context(), limit))
+}
+
 // feedTypes are the event types of GET /api/v1/events.
 var feedTypes = []events.Type{
 	events.TypeGossip, events.TypeRaft, events.TypeHealth, events.TypeIdempotency, events.TypeCluster,

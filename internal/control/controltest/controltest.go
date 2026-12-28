@@ -16,6 +16,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
@@ -158,7 +159,7 @@ func NewMesh(ctx context.Context, id core.NodeID, name string) (*Mesh, error) {
 		Store: store, Client: state.NewClient(consensus, time.Now), Consensus: consensus,
 		Membership: &Membership{members: map[core.NodeID]core.Member{}, healthy: map[core.CopyID]bool{}},
 		Events:     events.NewBus(events.DefaultOptions()), Faults: fault.NewSwitch(),
-		Traffic: &Traffic{Now: time.Now, recorders: map[core.NodeID]*traffic.Recorder{}},
+		Traffic: &Traffic{Now: time.Now, recorders: map[core.NodeID]*traffic.Recorder{}, logs: map[core.NodeID]*events.Bus{}},
 		Tasks:   &Tasks{Now: time.Now, store: store, tasks: map[string]savedTask{}},
 		CheckEndpoint: func(context.Context, string, []control.CheckStep) (control.CheckResult, error) {
 			return control.CheckResult{Consistent: true}, nil
@@ -226,6 +227,10 @@ func (m *Mesh) Options(listen string) control.Options {
 		Listen: listen, Advertise: "192.168.1.10", TargetVoters: 3,
 		Consensus: m.Consensus, Membership: m.Membership, Store: m.Store, Client: m.Client,
 		Events: m.Events, Cluster: m, Resolver: m, Config: m, Faults: m.Faults, Traffic: collector, Tasks: m.Tasks,
+		RequestLog: requestlog.NewCollector(requestlog.CollectorOptions{
+			NodeID: self.ID, Events: m.Events, Registry: m.Store,
+			Membership: m.Membership, Peers: m.Traffic, Logger: slog.New(slog.DiscardHandler),
+		}),
 		CheckEndpoint: func(ctx context.Context, service string, steps []control.CheckStep) (control.CheckResult, error) {
 			return m.CheckEndpoint(ctx, service, steps)
 		},

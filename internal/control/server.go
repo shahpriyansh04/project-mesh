@@ -21,6 +21,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
@@ -81,6 +82,12 @@ type Traffic interface {
 	Collect(ctx context.Context, window int) (traffic.Summary, error)
 }
 
+// RequestLog knows the recent requests of the mesh.
+type RequestLog interface {
+	// Collect returns up to limit recent requests of every node.
+	Collect(ctx context.Context, limit int) requestlog.Log
+}
+
 // ConfigSource gives access to this node's configuration.
 type ConfigSource interface {
 	// ConfigYAML returns the configuration file. Server masks its secrets.
@@ -112,6 +119,7 @@ type Options struct {
 	Resolver      Resolver
 	CheckEndpoint EndpointCheckFunc
 	Traffic       Traffic
+	RequestLog    RequestLog
 	Tasks         Tasks
 	Config        ConfigSource
 	// Faults is nil unless faults.enabled is set.
@@ -184,7 +192,8 @@ func (o Options) validate() error {
 		"Membership": o.Membership == nil, "Store": o.Store == nil, "Client": o.Client == nil,
 		"Events": o.Events == nil, "Cluster": o.Cluster == nil, "Resolver": o.Resolver == nil,
 		"CheckEndpoint": o.CheckEndpoint == nil, "Traffic": o.Traffic == nil, "Tasks": o.Tasks == nil,
-		"Config": o.Config == nil, "Log": o.Log == nil,
+		"RequestLog": o.RequestLog == nil,
+		"Config":     o.Config == nil, "Log": o.Log == nil,
 	} {
 		if absent {
 			missing = append(missing, name)
@@ -234,6 +243,7 @@ func (s *Server) routes(static http.Handler) http.Handler {
 		},
 		"/api/v1/config":                      {http.MethodGet: s.private(s.getConfig)},
 		"/api/v1/requests":                    {http.MethodGet: s.private(s.getRequests)},
+		"/api/v1/mesh-requests":               {http.MethodGet: s.private(s.getMeshRequests)},
 		"/api/v1/events":                      {http.MethodGet: s.private(s.getEvents)},
 		"/api/v1/idempotency":                 {http.MethodGet: s.private(s.getIdempotency)},
 		"/api/v1/idempotency/resolve":         {http.MethodPost: s.private(s.resolveRecord)},

@@ -15,6 +15,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
 
@@ -283,6 +284,11 @@ func (a *API) RemoveNode(ctx context.Context, id core.NodeID) error {
 // ConfigYAML returns the node's config file with secrets masked.
 func (a *API) ConfigYAML(ctx context.Context) ([]byte, error) {
 	return a.Raw(ctx, http.MethodGet, "/api/v1/config", nil, nil)
+}
+
+// MeshRequests returns the recent requests of all nodes, as this node gathers them.
+func (a *API) MeshRequests(ctx context.Context) (requestlog.Log, error) {
+	return get[requestlog.Log](ctx, a, "/api/v1/mesh-requests")
 }
 
 // Requests returns the recent requests seen by the node, newest first.

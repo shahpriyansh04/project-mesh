@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { MeshEvent, RequestInfo } from "../api.ts";
+import { api, errorText, type LoggedRequest, type RequestInfo } from "../api.ts";
 import { formatClock, formatDuration, matches, plural } from "../format.ts";
+import { useResource } from "../hooks.ts";
 import { useMesh } from "../mesh.ts";
 import { SearchField, SelectField, usePage } from "../ui/List.tsx";
 import { Mark } from "../ui/Mark.tsx";
@@ -8,6 +9,10 @@ import { Empty } from "../ui/States.tsx";
 import { Table, type Column } from "../ui/Table.tsx";
 
 const pageSize = 50;
+const pollMs = 2000;
+const perMachine = 200;
+const load = () => api.meshRequests(perMachine);
+const nothing: LoggedRequest[] = [];
 const statusFilters = [
   ["all", "Any status"],
   ["2", "2xx"],
@@ -25,7 +30,9 @@ const kindFilters = [
 
 type StatusFilter = (typeof statusFilters)[number][0];
 type KindFilter = (typeof kindFilters)[number][0];
-type Entry = MeshEvent & { request: RequestInfo };
+
+/** The time is part of it because a node counts from 1 again after a restart. */
+const keyOf = (e: LoggedRequest): string => `${e.node_id} ${e.seq} ${e.time}`;
 
 function hasKind(request: RequestInfo, kind: KindFilter): boolean {
   switch (kind) {
@@ -39,15 +46,16 @@ function hasKind(request: RequestInfo, kind: KindFilter): boolean {
 }
 
 export function RequestsView() {
-  const { feed, services, nodes } = useMesh();
-  const [paused, setPaused] = useState<MeshEvent[] | null>(null);
+  const { services, nodes } = useMesh();
+  const { data, error } = useResource(load, pollMs);
+  const latest = data?.events ?? nothing;
+  const [paused, setPaused] = useState<LoggedRequest[] | null>(null);
   const [search, setSearch] = useState("");
   const [service, setService] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [kind, setKind] = useState<KindFilter>("all");
 
-  const shown = paused ?? feed.requests;
-  const entries = shown.filter((event): event is Entry => event.request !== undefined);
+  const entries = paused ?? latest;
   const names = [...new Set([...services.map((s) => s.name), ...entries.map((e) => e.request.service)])].sort();
   const found = entries.filter(
     ({ request }) =>
@@ -56,16 +64,20 @@ export function RequestsView() {
       hasKind(request, kind) &&
       matches(search, request.method, request.path, request.service, String(request.status)),
   );
-  const pause = () => setPaused(feed.requests);
-  const { rows, pager } = usePage(found, pageSize, () => setPaused((old) => old ?? feed.requests));
-  const missed = paused ? feed.requests.filter((e) => e.seq > (paused[0]?.seq ?? 0)).length : 0;
+  const pause = () => setPaused(latest);
+  const { rows, pager } = usePage(found, pageSize, () => setPaused((old) => old ?? latest));
+  const known = new Set(paused?.map(keyOf));
+  const missed = paused ? latest.filter((e) => !known.has(keyOf(e))).length : 0;
+
+  const nameOf = (id: string): string => nodes.find((n) => n.id === id)?.name ?? id;
+  const silent = data?.nodes.filter((n) => !n.reported).map((n) => nameOf(n.node_id)) ?? [];
 
   const nodeOf = (request: RequestInfo): string => {
     const copy = services.flatMap((s) => s.copies).find((c) => c.id === request.copy);
     return copy?.node_name ?? nodes.find((n) => n.id === request.copy?.split("/")[0])?.name ?? "";
   };
 
-  const columns: Column<Entry>[] = [
+  const columns: Column<LoggedRequest>[] = [
     { title: "Time", className: "figure", render: (e) => formatClock(e.time) },
     {
       title: "Request",
@@ -84,7 +96,8 @@ export function RequestsView() {
         request.status >= 500 ? <Mark tone="bad">{request.status}</Mark> : <span>{request.status}</span>,
     },
     { title: "Took", numeric: true, render: ({ request }) => formatDuration(request.duration_ms) },
-    { title: "Ran on", render: ({ request }) => nodeOf(request) || <span className="soft">no copy</span> },
+    { title: "Entered at", className: "figure", render: (e) => nameOf(e.node_id) },
+    { title: "Ran on", className: "figure", render: ({ request }) => nodeOf(request) || <span className="soft">no copy</span> },
     { title: "Marks", render: ({ request }) => <Marks request={request} /> },
   ];
 
@@ -96,7 +109,17 @@ export function RequestsView() {
           {paused ? `Resume${missed > 0 ? ` (${missed} new)` : ""}` : "Pause"}
         </button>
       </div>
-      <p className="hint">Requests that entered through this machine, sampled under load. Bodies and keys are never shown.</p>
+      <p className="hint">The latest requests of every machine, sampled under load. Bodies and keys are never shown.</p>
+      {error !== null && (
+        <p role="alert">
+          <Mark tone="bad">The requests could not be loaded. {errorText(error)}</Mark>
+        </p>
+      )}
+      {silent.length > 0 && (
+        <p role="status">
+          <Mark tone="warn">Requests that entered at {silent.join(", ")} are missing, because {silent.length === 1 ? "it" : "they"} did not answer.</Mark>
+        </p>
+      )}
       <div className="tools">
         <SearchField label="Search path or method" value={search} onChange={setSearch} />
         <SelectField
@@ -109,15 +132,15 @@ export function RequestsView() {
         <SelectField label="Kind" value={kind} options={kindFilters} onChange={setKind} />
         <p className="soft">{plural(found.length, "request")}</p>
       </div>
-      {entries.length === 0 && (
+      {data && entries.length === 0 && (
         <Empty title="No requests yet.">
           <p>
-            Call a service through this machine, for example <code>http://localhost:8080/&lt;service&gt;/</code>.
+            Call a service through any machine, for example <code>http://localhost:8080/&lt;service&gt;/</code>.
           </p>
         </Empty>
       )}
       {entries.length > 0 && found.length === 0 && <Empty title="No request matches the filters." />}
-      {found.length > 0 && <Table caption="Recent requests" columns={columns} rows={rows} rowKey={(e) => e.seq} />}
+      {found.length > 0 && <Table caption="Recent requests" columns={columns} rows={rows} rowKey={keyOf} />}
       {pager}
     </>
   );

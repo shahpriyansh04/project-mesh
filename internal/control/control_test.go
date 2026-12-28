@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/shahpriyansh04/project-mesh/internal/core"
 	"github.com/shahpriyansh04/project-mesh/internal/events"
 	"github.com/shahpriyansh04/project-mesh/internal/fault"
+	"github.com/shahpriyansh04/project-mesh/internal/requestlog"
 	"github.com/shahpriyansh04/project-mesh/internal/state"
 	"github.com/shahpriyansh04/project-mesh/internal/traffic"
 )
@@ -447,6 +449,22 @@ func TestRequestsAndEvents(t *testing.T) {
 	}
 }
 
+func TestMeshRequests(t *testing.T) {
+	f := newFixture(t, loopback)
+	f.Traffic.Recorder("n2") // n2 can be reached, n3 can not
+	f.Traffic.Log("n2").PublishRequest(events.Request{Method: "GET", Service: "payments", Path: "/there", Status: 200})
+	f.Events.PublishRequest(events.Request{Method: "GET", Service: "payments", Path: "/here", Status: 200})
+	got := get[requestlog.Log](f, "/api/v1/mesh-requests")
+	if len(got.Events) != 2 || got.Events[0].NodeID != "n1" || got.Events[1].NodeID != "n2" || got.Events[1].Request.Path != "/there" {
+		t.Errorf("events = %+v, want those of both nodes", got.Events)
+	}
+	want := []requestlog.Coverage{{NodeID: "n1", Reported: true}, {NodeID: "n2", Reported: true}, {NodeID: "n3"}}
+	if !slices.Equal(got.Nodes, want) {
+		t.Errorf("nodes = %+v, want %+v", got.Nodes, want)
+	}
+	f.want(http.StatusBadRequest, "GET", "/api/v1/mesh-requests?limit=0", nil)
+}
+
 func TestIdempotency(t *testing.T) {
 	f := newFixture(t, loopback)
 	key := core.RecordKey{Service: "payments", Method: "POST", Path: "/charge", Key: "abc"}
@@ -660,7 +678,7 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	var all bytes.Buffer
 	for _, path := range []string{
 		"session", "status", "nodes", "nodes/n2/removal-check", "services", "traffic", "rules", "config",
-		"requests", "events", "idempotency", "faults", "tasks", "tasks/t1",
+		"requests", "mesh-requests", "events", "idempotency", "faults", "tasks", "tasks/t1",
 	} {
 		a := f.want(http.StatusOK, "GET", "/api/v1/"+path, nil)
 		all.Write(a.body)
