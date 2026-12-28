@@ -2,6 +2,8 @@
 
 Run your apps and AI agents as one system, on the machines you already have. Project Mesh is a small service mesh without Kubernetes: one Go program for macOS, Windows and Linux, with its own Raft implementation and a dashboard built in.
 
+`Go` `Raft` `gRPC` `React`
+
 It is a learning project, not production software.
 
 [![An AI agent works on machine B, the machine dies, and machine C continues after the last finished step](docs/media/agent-takeover.webp)](docs/media/project-mesh.mp4)
