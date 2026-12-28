@@ -8,7 +8,7 @@ It is a learning project, not production software.
 
 **[Watch the video](docs/media/project-mesh.mp4)** (under 3 minutes, no sound): the idea in 3D, then a live recording in which machines are killed.
 
-[Why](#why) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Try it](#try-it-on-one-machine) · [AI agents](#run-ai-agents) · [Results](#results) · [What I learnt](#what-i-learnt) · [Limits](#limits)
+[Why](#why) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Tech stack](#tech-stack-and-why) · [Try it](#try-it-on-one-machine) · [AI agents](#run-ai-agents) · [Results](#results) · [What I learnt](#what-i-learnt) · [Limits](#limits)
 
 ## Why
 
@@ -42,6 +42,20 @@ It works with any service that speaks HTTP/1.1, in any language and without chan
 - **Gossip:** the machines keep asking each other whether they are alive.
 
 There is also a [3D model](docs/architecture/index.html) that plays four scenarios. GitHub shows only its source: clone the repository and open the file in a browser. [ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
+
+## Tech stack and why
+
+| Technology | What it does here | Why |
+| --- | --- | --- |
+| **Go** | The whole program | It builds one file for macOS, Windows and Linux with nothing to install, and goroutines suit a program that waits on many connections at once |
+| **Raft, written here** | Keeps the shared record the same on every machine | Consensus is the part I most wanted to understand, so there is no library |
+| **bbolt** | Raft log, term, vote and snapshots on disk | An embedded store: no database to install, and a write is safe on disk before a node answers |
+| **memberlist** | Notices machines that join, leave or die | Gossip is a solved problem and wasn't the part to learn, so a proven library does it |
+| **gRPC with mutual TLS** | Calls between machines | Typed messages, one connection for many calls, and both sides prove who they are |
+| **`net/http`** | The gateway | It uses `http.Transport` directly instead of the ready-made reverse proxy, because duplicate protection must know whether anything was sent |
+| **React, TypeScript, Vite** | Dashboard | It becomes static files inside the Go program. Next.js would need a server of its own |
+| **Bubble Tea** | Live view in the terminal | A machine without a screen can be watched over SSH |
+| **Porcupine, Toxiproxy** | Fault tests | Toxiproxy breaks the network. Porcupine checks the recorded history for a repeat that no test had predicted |
 
 ## Try it on one machine
 
