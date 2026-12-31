@@ -217,7 +217,7 @@ All 200 nodes shared one 4-core Linux machine with 16 GB of memory, with slower 
 
 ### Cutting off a machine
 
-On two hosts with separate network stacks, the [stress test](examples/README.md) cut the connection of one while everything ran. None of 2,416 jobs was lost or ran twice, all 18 agents finished, all 1,884 reads were answered, and the machine that was alone refused protected jobs instead of risking a duplicate. You can run the same test on two machines of your own.
+On two hosts with separate network stacks, the [stress test](examples/README.md) cut the connection of one while everything ran. None of 2,416 jobs was lost or ran twice, all 18 agents finished, all 1,884 reads were answered, and the machine that was alone refused protected jobs instead of risking a duplicate. The same test also passed on two MacBook Airs over home Wi-Fi: none of 1,147 jobs was lost or ran twice, and all 24 agents finished. You can run it on two machines of your own.
 
 Expect higher latency on a home network. [docs/RESULTS.md](docs/RESULTS.md) holds the measurements, including the comparison with Nginx.
 
