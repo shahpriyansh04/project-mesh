@@ -449,6 +449,8 @@ let far; // name of the box of the other machine in your mesh
 /** Runs an order on machine a (here) or b. */
 async function order(to, name, ...args) {
   if (to === 'a') return orders[name](...args);
+  // After a cut, your own mesh may need a moment longer than that of the test.
+  await until(async () => (await call('GET', `${PROXY}/${far}/health`, { timeout: 3000 })).status === 200, 60_000);
   return (await must('POST', `${PROXY}/${far}/order`, { name, args }, 60_000)).result;
 }
 
@@ -490,16 +492,18 @@ async function newTask() {
 const getTasks = async () => (await control('GET', '/api/v1/tasks?limit=1000')).tasks.filter((t) => tasks.has(t.id));
 const openTasks = async () => (await getTasks()).filter((t) => !ENDED.includes(t.state));
 
+/** Gets a token to join. A node that has just joined cannot give one yet. */
 async function invite() {
-  const { token, server } = await control('POST', '/api/v1/join-tokens', {});
-  return { token, server };
+  const invitation = await until(() => control('POST', '/api/v1/join-tokens', {}), 30_000);
+  if (!invitation) throw new Error('no node of the test can invite another one');
+  return { token: invitation.token, server: invitation.server };
 }
 const voters = async () => (await nodeList()).filter((n) => ['leader', 'voter'].includes(n.raft_role)).map((n) => n.name).sort();
 
 async function buildMesh() {
   say('Starting three nodes on each machine.');
   await order('a', 'create', 1);
-  await control('PUT', '/api/v1/rules', RULE);
+  if (!(await until(() => control('PUT', '/api/v1/rules', RULE), 30_000))) throw new Error('the rule of the test cannot be set');
   // The first three vote: a1, b1 and a2. So this machine has most votes.
   for (const [to, i] of [['b', 1], ['a', 2], ['b', 2], ['a', 3], ['b', 3]]) {
     await order(to, 'create', i, await invite());
@@ -627,7 +631,8 @@ async function cut(number, title, keeps, short) {
 async function moveVotes() {
   phase(5, 'Two nodes leave the mesh and join again, so that the votes move', 'Map. a3 and a2 disappear and come back.');
   for (const i of [3, 2]) { // a2 last, so that only nodes of the other machine can get its vote
-    const { id } = (await nodeList()).find((n) => n.name === `a${i}`);
+    const id = await until(async () => (await nodeList()).find((n) => n.name === `a${i}`)?.id, 30_000);
+    if (!id) throw new Error(`a${i} is not in the mesh`);
     await order('a', 'retire', i);
     await until(() => control('DELETE', `/api/v1/nodes/${id}`, undefined, 45_000).then(() => true), 120_000, 1000);
     if (!(await until(async () => !(await nodeList()).some((n) => n.id === id), 30_000))) throw new Error(`a${i} cannot leave`);
@@ -645,7 +650,9 @@ async function moveVotes() {
 
 /** Does what an operator would do: looks up what happened and tells the mesh. */
 async function settle() {
-  const { open } = await control('GET', '/api/v1/idempotency');
+  const records = await until(() => control('GET', '/api/v1/idempotency'), 30_000);
+  if (!records) throw new Error('the mesh of the test does not answer');
+  const { open } = records;
   const left = open.filter((r) => r.state === 'unknown' && !r.retry_allowed);
   if (left.length === 0) return 0;
   const all = countJobs(await order('a', 'figures'), await order('b', 'figures'));
@@ -693,7 +700,7 @@ async function verify(memories) {
   const all = countJobs(a, b);
   const twice = [...all.values()].filter((j) => j.times > 1).length;
   const missing = [...a.asked, ...b.asked].filter((path) => !all.has(path)).length;
-  const ended = await getTasks();
+  const ended = (await until(getTasks, 30_000)) ?? [];
   const completed = ended.filter((t) => t.state === 'completed').length;
   const good = a.reads.good + b.reads.good;
   const bad = a.reads.bad + b.reads.bad;
