@@ -202,6 +202,20 @@ node stress.mjs start
 
 With only two nodes it starts a third one on the leading machine, so that the other one can fail. Ctrl-C on both machines removes everything it added. The result is saved as `stress-report.txt`.
 
+### The long version
+
+`stress-long.mjs` takes about 15 minutes and is harder. It starts a second mesh with three nodes on each machine, next to yours, and crashes those again and again, the leader included. It also has you cut the Wi-Fi three times: twice on the other machine, and once on the leading one, after most votes have moved away from it. Your own nodes only connect the two halves of the test. Several nodes on one Mac lose each other when its Wi-Fi is off, because the Mac then has no address. So they help when another machine fails, not when their own loses the network. On the other machine, and then on the one that leads:
+
+```sh
+node stress-long.mjs
+```
+
+```sh
+node stress-long.mjs start
+```
+
+With `start --last-cut` it runs only the last of these cuts, in about 3 minutes. The result is saved as `stress-long-report.txt`. The nodes use the ports 18001 to 18033, or others with `STRESS_PORTS=19000`.
+
 ## Use a real model
 
 `trip` and `assistant` work with every server that has the OpenAI-compatible `POST /v1/chat/completions` and supports tools. This has not been tested with a real model yet. With [Ollama](https://ollama.com), for example:

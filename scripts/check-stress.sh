@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs examples/stress.mjs with two nodes on this machine. Nothing is cut off.
-# Usage: check-stress.sh DIR, where DIR holds mesh and stress.mjs.
+# Runs examples/stress.mjs and a short form of stress-long.mjs with two nodes on
+# this machine. Nothing is cut off.
+# Usage: check-stress.sh DIR, where DIR holds mesh and both files.
 set -euo pipefail
 dir=$(cd "$1" && pwd)
 work=$(mktemp -d)
@@ -10,7 +11,7 @@ cleanup() {
   trap - EXIT
   [ $status -eq 0 ] || tail -n 30 "$work"/*.log "$work"/stress-helper/mesh.log || true
   kill -9 "${pids[@]}" 2>/dev/null || true
-  pkill -9 -f "$work/stress-helper" || true
+  pkill -9 -f "$work/.*stress-(helper|long-nodes)" || true
   rm -rf "$work"
   exit $status
 }
@@ -61,3 +62,19 @@ wait_for 10 voters 2
 if curl -fsS http://127.0.0.1:8081/api/v1/services | grep stress-; then exit 1; fi
 if curl -fsS http://127.0.0.1:8081/api/v1/rules | grep stress-; then exit 1; fi
 echo "the stress test works"
+
+mkdir other
+start long node "$dir/stress-long.mjs" start --quick --no-cut
+cd other
+STRESS_PORTS=18500 MESH_CONTROL=http://127.0.0.1:8092 MESH_PROXY=http://127.0.0.1:8082 start long-other node "$dir/stress-long.mjs"
+cd ..
+wait_for 400 grep -q 'Saved as\|Stopped:' long.log
+cat long.log
+grep -q 'All checks passed' long.log
+for pid in "${pids[5]}" "${pids[4]}"; do
+  kill -INT "$pid"
+  wait "$pid"
+done
+[ ! -e stress-long-nodes ] && [ ! -e other/stress-long-nodes ]
+if curl -fsS http://127.0.0.1:8081/api/v1/services | grep stress-; then exit 1; fi
+echo "the long stress test works"

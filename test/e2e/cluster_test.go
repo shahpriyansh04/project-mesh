@@ -267,6 +267,8 @@ func TestF3SnapshotCatchUp(t *testing.T) {
 	lagging := m.Follower(t)
 	must(t, lagging.Stop())
 	waitDead(t, m.Others(lagging), lagging)
+	// The leader keeps its log for a follower that has answered this recently.
+	time.Sleep(time.Duration(lagging.Config.Raft.ElectionTimeoutMax))
 	leader := m.Leader(t)
 	start := status(t, leader).LastIndex
 
