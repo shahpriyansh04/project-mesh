@@ -185,6 +185,7 @@ func TestF7RequestsAreTheSameEverywhere(t *testing.T) {
 	if back.ID == oldID {
 		t.Fatal("the machine kept its old identity")
 	}
+	m.WaitRoutable(t, "payments", len(m.Nodes)) // knowing the leader is not enough to know the services
 	send("after")
 	wantEverywhere("after")
 }
