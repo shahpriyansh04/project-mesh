@@ -14,3 +14,7 @@ target/
 
 # Data of the examples
 /examples/bookings/bookings.jsonl
+
+# Internal design notes
+PRODUCT.md
+.impeccable/
