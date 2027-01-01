@@ -204,7 +204,7 @@ With only two nodes it starts a third one on the leading machine, so that the ot
 
 ### The long version
 
-`stress-long.mjs` takes about 15 minutes and is harder. It starts a second mesh with three nodes on each machine, next to yours, and crashes those again and again, the leader included. It also has you cut the Wi-Fi three times, once while the other machine has most votes. Your own nodes only connect the two halves of the test. On the other machine, and then on the one that leads:
+`stress-long.mjs` takes about 15 minutes and is harder. It starts a second mesh with three nodes on each machine, next to yours, and crashes those again and again, the leader included. It also has you cut the Wi-Fi three times: twice on the other machine, and once on the leading one, after most votes have moved away from it. Your own nodes only connect the two halves of the test. Several nodes on one Mac lose each other when its Wi-Fi is off, because the Mac then has no address. So they help when another machine fails, not when their own loses the network. On the other machine, and then on the one that leads:
 
 ```sh
 node stress-long.mjs
@@ -214,7 +214,7 @@ node stress-long.mjs
 node stress-long.mjs start
 ```
 
-The result is saved as `stress-long-report.txt`. The nodes use the ports 18001 to 18033, or others with `STRESS_PORTS=19000`.
+With `start --last-cut` it runs only the last of these cuts, in about 3 minutes. The result is saved as `stress-long-report.txt`. The nodes use the ports 18001 to 18033, or others with `STRESS_PORTS=19000`.
 
 ## Use a real model
 

@@ -1,6 +1,6 @@
 // Long stress test for two machines, in one file. It takes about 15 minutes.
 //
-//   node stress-long.mjs          on the other machine, whose Wi-Fi you will cut
+//   node stress-long.mjs          on the other machine
 //   node stress-long.mjs start    on the machine that leads the test
 //
 // Both need a running node of the same mesh. The test uses that mesh only to
@@ -23,6 +23,7 @@ const PORTS = Number(process.env.STRESS_PORTS ?? 18000); // the test uses the 10
 const lead = process.argv[2] === 'start';
 const quick = process.argv.includes('--quick'); // for trying the test itself
 const withoutCut = process.argv.includes('--no-cut');
+const lastCutOnly = process.argv.includes('--last-cut'); // about 3 minutes, without the parts 1 to 4
 
 const NODES = 3; // on each machine
 const BOX = 'stress-long-'; // in your mesh: reaches the program on one machine
@@ -592,10 +593,14 @@ async function crashNodes() {
   check(took, `the first ${AGENTS_AT_ONCE} agents ended ${took ? `within ${seconds(took)}` : 'not within 10 minutes'}`);
 }
 
-/** Lets a person cut the other machine off. keeps: the side that has most votes. */
+/**
+ * Lets a person cut the machine off that has fewer votes. keeps: the other side.
+ * It has to be that one: without Wi-Fi a Mac has no address, so that even the
+ * nodes on it cannot reach each other.
+ */
 async function cut(number, title, keeps, short) {
   phase(number, title, 'Map. The three nodes of the other machine turn red.');
-  const name = far.slice(BOX.length);
+  const name = keeps === 'a' ? far.slice(BOX.length) : me.name;
   const before = cuts.length;
   say(short
     ? `\n\x07   >>> TURN WI-FI ON ${name} OFF, AND RIGHT AWAY ON AGAIN <<<`
@@ -622,7 +627,7 @@ async function cut(number, title, keeps, short) {
   note(`   The connection was gone for ${seconds(here.ms)}`);
   if (short || !there) return;
   const [most, few] = keeps === 'a' ? [here, there] : [there, here];
-  const [mostName, fewName] = keeps === 'a' ? [me.name, name] : [name, me.name];
+  const [mostName, fewName] = keeps === 'a' ? [me.name, name] : [far.slice(BOX.length), name];
   check(most.done > 0, `${mostName}, with two of three votes, went on alone (${most.done} jobs)`);
   check(few.done === 0 && few.refused > 0, `${fewName}, with one vote, ran ${few.done} jobs alone and refused ${few.refused} requests`);
 }
@@ -710,7 +715,10 @@ async function verify(memories) {
   check(missing === 0 && unanswered === 0, `${missing} jobs were lost, ${unanswered} have no answer`);
   check(ended.length === tasks.size && completed === tasks.size, `${completed} of ${tasks.size} agents finished`);
   for (const t of ended.filter((x) => x.state !== 'completed').slice(0, 5)) note(`        ${t.id.slice(0, 8)}: ${t.state} ${t.reason ?? ''}`);
-  check(share >= 99, `${good} of ${good + bad} reads were answered (${share.toFixed(2)}%) through all failures`);
+  const answered = `${good} of ${good + bad} reads were answered (${share.toFixed(2)}%) through all failures`;
+  // Reads fail in the seconds before a cut is noticed, which is most of a short run.
+  if (!withoutCut && (lastCutOnly || quick)) note(`   ${answered}`);
+  else check(share >= 99, answered);
   if (bad) note(`        not answered: ${JSON.stringify([a.reads.codes, b.reads.codes])}`);
   check(gap < 5000, `the longest pause between two answered reads was ${seconds(gap)}`);
   note(`   ${a.reads.lostNode + b.reads.lostNode} more reads broke because their own node was crashed`);
@@ -736,7 +744,7 @@ async function test() {
   const began = Date.now();
   note(`Project Mesh long stress test, ${new Date().toISOString()}\nMachines: a = ${me.name}, b = ${owner.name}, with ${NODES} nodes each. Votes: ${(await voters()).join(', ')}`);
 
-  await findLimit();
+  if (!lastCutOnly) await findLimit();
   await order('b', 'startLoad');
   startLoad();
   let feeding = true;
@@ -756,13 +764,16 @@ async function test() {
       if (mb[NODES]) memories.push(mb[NODES]);
     }
   })();
-  await crashNodes();
-  if (!withoutCut) {
+  if (lastCutOnly) {
+    await Promise.all(Array.from({ length: AGENTS_AT_ONCE }, newTask));
+    await sleep(10_000);
+  } else await crashNodes();
+  if (!withoutCut && !lastCutOnly) {
     await cut(3, 'Half a minute without Wi-Fi', 'a');
     await cut(4, 'A short dropout', 'a', true);
   }
   await moveVotes();
-  if (!withoutCut) await cut(6, 'Without Wi-Fi again, but now the other machine has most votes', 'b');
+  if (!withoutCut) await cut(6, 'This machine without Wi-Fi, while the other one has most votes', 'b');
   feeding = false;
   await Promise.all([feed, watchMemory]);
   await verify(memories);
